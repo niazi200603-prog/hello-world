@@ -1,9 +1,13 @@
 {
   "name": "hello-world-monorepo",
   "private": true,
+  "workspaces": [
+    "apps/web",
+    "packages/*"
+  ],
   "scripts": {
-    "dev:web": "npm --prefix apps/web run dev",
-    "build:web": "npm --prefix apps/web run build",
-    "start:web": "npm --prefix apps/web run start"
+    "dev:web": "npm --workspace=@helloworld/web run dev",
+    "build:web": "npm --workspace=@helloworld/web run build",
+    "start:web": "npm --workspace=@helloworld/web run start"
   }
 }
