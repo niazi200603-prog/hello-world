@@ -1,24 +1,28 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  BookmarkPlus,
+  ArrowLeft,
+  Check,
   CheckCheck,
   Edit3,
-  MessageSquare,
+  Phone,
   Send,
+  Sparkles,
+  Video,
   Volume2,
 } from 'lucide-react';
 import { supabase } from '../../../lib/supabase';
-import { getCountryInfo, timeAgo } from '../../../lib/helpers';
+import { formatRelativeTime, getCountryInfo } from '../../../lib/helpers';
 import type { ConversationPreview, MessageRow, ProfileRow } from '../../../lib/types';
 
-interface Props {
+interface MessagesTabProps {
   currentUser: ProfileRow;
   conversations: ConversationPreview[];
   activeConvId: string | null;
-  onSelectConv: (id: string) => void;
+  onSelectConv: (id: string | null) => void;
   onNotify: (msg: string, isError?: boolean) => void;
+  assistantRow?: React.ReactNode;
 }
 
 export default function MessagesTab({
@@ -27,47 +31,95 @@ export default function MessagesTab({
   activeConvId,
   onSelectConv,
   onNotify,
-}: Props) {
+  assistantRow,
+}: MessagesTabProps) {
   const [messages, setMessages] = useState<MessageRow[]>([]);
+  const [lastMsgMap, setLastMsgMap] = useState<
+    Record<string, { body: string; created_at: string; sender_id: string }>
+  >({});
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
+  const [correctingId, setCorrectingId] = useState<string | null>(null);
+  const [correctionText, setCorrectionText] = useState('');
+  const [correctionNote, setCorrectionNote] = useState('');
+  const bottomRef = useRef<HTMLDivElement | null>(null);
 
-  // Sentence correction modal
-  const [correctingMsg, setCorrectingMsg] = useState<MessageRow | null>(null);
-  const [correctedText, setCorrectedText] = useState('');
-  const [explanation, setExplanation] = useState('');
+  const activeConversation = conversations.find((c) => c.id === activeConvId) || null;
 
-  // Quick save vocabulary modal
-  const [savingVocabMsg, setSavingVocabMsg] = useState<MessageRow | null>(null);
-  const [vocabTerm, setVocabTerm] = useState('');
-  const [vocabTranslation, setVocabTranslation] = useState('');
-
+  // Fetch latest message preview for each conversation in the vertical list
   useEffect(() => {
+    if (!supabase || conversations.length === 0) return;
+    let cancelled = false;
+
+    async function loadPreviews() {
+      if (!supabase) return;
+      const ids = conversations.map((c) => c.id);
+      const { data } = await supabase
+        .from('messages')
+        .select('conversation_id, body, created_at, sender_id')
+        .in('conversation_id', ids)
+        .order('created_at', { ascending: false })
+        .limit(100);
+
+      if (cancelled || !data) return;
+      const map: Record<string, { body: string; created_at: string; sender_id: string }> = {};
+      for (const row of data as {
+        conversation_id: string;
+        body: string;
+        created_at: string;
+        sender_id: string;
+      }[]) {
+        if (!map[row.conversation_id]) {
+          map[row.conversation_id] = {
+            body: row.body,
+            created_at: row.created_at,
+            sender_id: row.sender_id,
+          };
+        }
+      }
+      setLastMsgMap(map);
+    }
+
+    loadPreviews();
+    return () => {
+      cancelled = true;
+    };
+  }, [conversations]);
+
+  const loadMessages = useCallback(async () => {
     if (!supabase || !activeConvId) {
       setMessages([]);
       return;
     }
 
-    let isMounted = true;
-    async function loadMessages() {
-      if (!supabase || !activeConvId) return;
-      const { data } = await supabase
-        .from('messages')
-        .select(
-          'id, conversation_id, sender_id, body, created_at, message_corrections(id, original_text, corrected_text, explanation)'
-        )
-        .eq('conversation_id', activeConvId)
-        .order('created_at', { ascending: true })
-        .limit(100);
-      if (isMounted && data) {
-        setMessages(data as MessageRow[]);
-      }
+    const { data, error } = await supabase
+      .from('messages')
+      .select(
+        'id, conversation_id, sender_id, body, translated_body, created_at, profiles(display_name, username), message_corrections(id, corrected_text, explanation, created_at)'
+      )
+      .eq('conversation_id', activeConvId)
+      .order('created_at', { ascending: true })
+      .limit(150);
+
+    if (error) {
+      onNotify(error.message, true);
+      return;
     }
 
+    setMessages((data || []) as unknown as MessageRow[]);
+    setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 80);
+  }, [activeConvId, onNotify]);
+
+  useEffect(() => {
     loadMessages();
+  }, [loadMessages]);
+
+  // Realtime subscription for incoming messages & corrections
+  useEffect(() => {
+    if (!supabase || !activeConvId) return;
 
     const channel = supabase
-      .channel(`conv:${activeConvId}`)
+      .channel(`conv-${activeConvId}`)
       .on(
         'postgres_changes',
         {
@@ -76,380 +128,406 @@ export default function MessagesTab({
           table: 'messages',
           filter: `conversation_id=eq.${activeConvId}`,
         },
-        () => {
-          loadMessages();
-        }
+        () => loadMessages()
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'message_corrections',
+        },
+        () => loadMessages()
       )
       .subscribe();
 
     return () => {
-      isMounted = false;
       supabase?.removeChannel(channel);
     };
-  }, [activeConvId]);
+  }, [activeConvId, loadMessages]);
 
-  async function sendMessage(e: React.FormEvent) {
+  async function handleSendMessage(e: React.FormEvent) {
     e.preventDefault();
-    if (!supabase || !activeConvId || !draft.trim()) return;
+    if (!supabase || !activeConvId || !draft.trim() || sending) return;
+
     setSending(true);
     try {
+      const cleanBody = draft.trim();
       const { error } = await supabase.from('messages').insert({
         conversation_id: activeConvId,
         sender_id: currentUser.id,
-        message_type: 'text',
-        body: draft.trim(),
+        body: cleanBody,
       });
       if (error) throw error;
+
+      await supabase
+        .from('conversations')
+        .update({ updated_at: new Date().toISOString() })
+        .eq('id', activeConvId);
+
+      setLastMsgMap((prev) => ({
+        ...prev,
+        [activeConvId]: {
+          body: cleanBody,
+          created_at: new Date().toISOString(),
+          sender_id: currentUser.id,
+        },
+      }));
       setDraft('');
+      await loadMessages();
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Failed to send message.', true);
+      onNotify(err instanceof Error ? err.message : 'Failed to send message', true);
     } finally {
       setSending(false);
     }
   }
 
-  async function submitCorrection(e: React.FormEvent) {
-    e.preventDefault();
-    if (!supabase || !correctingMsg || !correctedText.trim()) return;
+  async function handleSaveCorrection(messageId: string) {
+    if (!supabase || !correctionText.trim()) return;
     try {
       const { error } = await supabase.from('message_corrections').insert({
-        message_id: correctingMsg.id,
-        author_id: currentUser.id,
-        original_text: correctingMsg.body || '',
-        corrected_text: correctedText.trim(),
-        explanation: explanation.trim() || null,
+        message_id: messageId,
+        corrector_id: currentUser.id,
+        corrected_text: correctionText.trim(),
+        explanation: correctionNote.trim() || null,
       });
       if (error) throw error;
-      onNotify('Sentence correction sent!');
-      setCorrectingMsg(null);
-      setCorrectedText('');
-      setExplanation('');
-      // Reload messages to show correction immediately
-      const { data } = await supabase
-        .from('messages')
-        .select(
-          'id, conversation_id, sender_id, body, created_at, message_corrections(id, original_text, corrected_text, explanation)'
-        )
-        .eq('conversation_id', activeConvId!)
-        .order('created_at', { ascending: true });
-      if (data) setMessages(data as MessageRow[]);
+      setCorrectingId(null);
+      setCorrectionText('');
+      setCorrectionNote('');
+      onNotify('Correction sent to your partner!');
+      await loadMessages();
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Could not save correction.', true);
+      onNotify(err instanceof Error ? err.message : 'Failed to add correction', true);
     }
   }
 
-  async function saveWordFromChat(e: React.FormEvent) {
-    e.preventDefault();
-    if (!supabase || !vocabTerm.trim()) return;
-    try {
-      const { error } = await supabase.from('saved_vocabulary').insert({
-        user_id: currentUser.id,
-        source_message_id: savingVocabMsg?.id || null,
-        term: vocabTerm.trim(),
-        translation: vocabTranslation.trim(),
-        example_sentence: savingVocabMsg?.body || null,
-      });
-      if (error) throw error;
-      onNotify('Saved to your Vocabulary Notebook!');
-      setSavingVocabMsg(null);
-      setVocabTerm('');
-      setVocabTranslation('');
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Could not save word.', true);
+  function handleSpeak(text: string) {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(text);
+      window.speechSynthesis.speak(utterance);
     }
   }
 
-  function speakText(text: string) {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-      onNotify('Speech playback is not supported in this browser.', true);
-      return;
-    }
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.rate = 0.92;
-    window.speechSynthesis.speak(utterance);
-  }
+  // =========================================================================
+  // VIEW 1: VERTICAL 1-BY-1 CHAT LIST (Exact HelloTalk Style)
+  // =========================================================================
+  if (!activeConversation) {
+    return (
+      <div className="ht-chat-list">
+        {/* Official Assistant Row Passed From Dashboard */}
+        {assistantRow}
 
-  const activeConv = conversations.find((c) => c.id === activeConvId) || null;
-
-  return (
-    <div className="chat-layout">
-      {/* Left Conversation List */}
-      <aside className="chat-list">
-        <div style={{ padding: '16px 16px 12px', borderBottom: '1px solid var(--line)' }}>
-          <b style={{ fontSize: 15 }}>Conversations ({conversations.length})</b>
-        </div>
         {conversations.length === 0 ? (
-          <p className="muted" style={{ padding: 16, fontSize: 13 }}>
-            No chats yet. Go to <b>Find Partners</b> and click <b>Message</b> on any verified
-            partner!
-          </p>
+          <div style={{ padding: '32px 18px', textAlign: 'center' }}>
+            <p className="muted" style={{ margin: 0, fontSize: 14 }}>
+              No chats yet. Go to <b>Connect</b> and tap <b>Chat</b> on any language partner!
+            </p>
+          </div>
         ) : (
           conversations.map((conv) => {
-            const name = conv.is_group
-              ? conv.title || 'Group Room'
-              : conv.partner?.display_name || 'Language Partner';
+            const partnerName = conv.partner?.display_name || conv.title || 'Language Partner';
             const country = getCountryInfo(conv.partner?.country_code);
+            const preview = lastMsgMap[conv.id];
+            const initial = partnerName.slice(0, 1).toUpperCase();
+            const isPartnerLast = preview && preview.sender_id !== currentUser.id;
+
             return (
-              <button
+              <div
                 key={conv.id}
-                className={`chat-item ${conv.id === activeConvId ? 'active' : ''}`}
+                className="ht-chat-row"
                 onClick={() => onSelectConv(conv.id)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') onSelectConv(conv.id);
+                }}
               >
-                <div className="avatar sm">{name[0]?.toUpperCase()}</div>
-                <div style={{ overflow: 'hidden' }}>
-                  <div style={{ fontWeight: 700, fontSize: 14, whiteSpace: 'nowrap' }}>
-                    {name} {conv.partner ? country.flag : ''}
-                  </div>
-                  <small style={{ color: 'var(--muted)', fontSize: 12 }}>
-                    {conv.partner ? `@${conv.partner.username}` : 'Group exchange'}
-                  </small>
+                {/* Circular Avatar + Bottom-Left Country Flag Badge */}
+                <div className="ht-avatar-wrap">
+                  <div className="ht-avatar-circle">{initial}</div>
+                  <span className="ht-flag-badge">{country.flag}</span>
                 </div>
-              </button>
+
+                {/* Middle: Name + Last Message Preview */}
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                    }}
+                  >
+                    <span
+                      style={{
+                        fontWeight: 700,
+                        fontSize: 16,
+                        color: 'var(--text)',
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                      }}
+                    >
+                      {partnerName}
+                    </span>
+
+                    <span className="muted" style={{ fontSize: 12, flexShrink: 0 }}>
+                      {formatRelativeTime(preview?.created_at || conv.updated_at)}
+                    </span>
+                  </div>
+
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      marginTop: 4,
+                    }}
+                  >
+                    <span
+                      className="muted"
+                      style={{
+                        fontSize: 14,
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                      }}
+                    >
+                      {preview
+                        ? `${preview.sender_id === currentUser.id ? 'You: ' : ''}${preview.body}`
+                        : 'Tap to start chatting'}
+                    </span>
+
+                    {isPartnerLast && (
+                      <span className="ht-unread-pill" title="Partner's turn">
+                        1
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
             );
           })
         )}
-      </aside>
+      </div>
+    );
+  }
 
-      {/* Right Active Thread */}
-      <section className="chat-main">
-        {!activeConv ? (
-          <div
-            style={{
-              flex: 1,
-              display: 'grid',
-              placeItems: 'center',
-              padding: 24,
-              textAlign: 'center',
-            }}
+  // =========================================================================
+  // VIEW 2: FULL-SCREEN 1-ON-1 CHAT THREAD (With ← Back Button)
+  // =========================================================================
+  const partnerName =
+    activeConversation.partner?.display_name || activeConversation.title || 'Language Partner';
+  const partnerCountry = getCountryInfo(activeConversation.partner?.country_code);
+  const partnerInitial = partnerName.slice(0, 1).toUpperCase();
+
+  return (
+    <div className="ht-thread-shell">
+      {/* Top Partner Header with Back Arrow */}
+      <div className="ht-thread-header">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+          <button
+            type="button"
+            className="btn icon-only"
+            onClick={() => onSelectConv(null)}
+            aria-label="Back to all chats"
+            title="Back to chats"
           >
-            <div>
-              <MessageSquare size={36} color="#8b5cf6" style={{ marginBottom: 10 }} />
-              <h3 style={{ margin: '0 0 6px' }}>Select a conversation</h3>
-              <p className="muted">
-                Practise writing, listen to pronunciation, correct sentences, and save new words.
-              </p>
+            <ArrowLeft size={19} />
+          </button>
+
+          <div className="ht-avatar-wrap" style={{ width: 40, height: 40 }}>
+            <div className="ht-avatar-circle" style={{ width: 40, height: 40, fontSize: 16 }}>
+              {partnerInitial}
             </div>
+            <span className="ht-flag-badge" style={{ width: 17, height: 17, fontSize: 10 }}>
+              {partnerCountry.flag}
+            </span>
           </div>
-        ) : (
-          <>
+
+          <div style={{ minWidth: 0 }}>
             <div
               style={{
-                padding: '13px 18px',
-                borderBottom: '1px solid var(--line)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
+                fontWeight: 800,
+                fontSize: 16,
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
               }}
             >
-              <div className="person">
-                <div className="avatar sm">
-                  {(activeConv.partner?.display_name || 'C')[0]?.toUpperCase()}
+              {partnerName}
+            </div>
+            <div className="muted" style={{ fontSize: 11 }}>
+              {partnerCountry.name} · Tap <Edit3 size={10} style={{ verticalAlign: 'middle' }} /> to
+              correct
+            </div>
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <button
+            type="button"
+            className="btn icon-only"
+            onClick={() => onNotify('Voice call ready — connect LiveKit next!')}
+            title="Voice Call"
+          >
+            <Phone size={16} />
+          </button>
+          <button
+            type="button"
+            className="btn icon-only"
+            onClick={() => onNotify('Video call ready — connect LiveKit next!')}
+            title="Video Call"
+          >
+            <Video size={16} />
+          </button>
+        </div>
+      </div>
+
+      {/* Scrollable Chat Messages */}
+      <div className="ht-thread-body">
+        {messages.length === 0 && (
+          <p className="muted" style={{ textAlign: 'center', margin: 'auto', fontSize: 13 }}>
+            Say hello to <b>{partnerName}</b> in your target language!
+          </p>
+        )}
+
+        {messages.map((m) => {
+          const isMine = m.sender_id === currentUser.id;
+          return (
+            <div key={m.id} className={`ht-msg-row ${isMine ? 'mine' : 'theirs'}`}>
+              <div className={`ht-bubble ${isMine ? 'mine' : 'theirs'}`}>
+                <div style={{ fontSize: 15, lineHeight: 1.45, wordBreak: 'break-word' }}>
+                  {m.body}
                 </div>
-                <div>
-                  <b>{activeConv.partner?.display_name || activeConv.title || 'Chat'}</b>
-                  <small>Real-time encrypted session · Inline corrections active</small>
+
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'flex-end',
+                    gap: 8,
+                    marginTop: 5,
+                    fontSize: 11,
+                    opacity: 0.72,
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleSpeak(m.body)}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      color: 'inherit',
+                      padding: 0,
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                    }}
+                    title="Listen to pronunciation"
+                  >
+                    <Volume2 size={13} />
+                  </button>
+
+                  {!isMine && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCorrectingId(m.id);
+                        setCorrectionText(m.body);
+                        setCorrectionNote('');
+                      }}
+                      style={{
+                        background: 'none',
+                        border: 'none',
+                        color: 'inherit',
+                        padding: 0,
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                      }}
+                      title="Suggest correction"
+                    >
+                      <Edit3 size={13} />
+                    </button>
+                  )}
+
+                  <span>{formatRelativeTime(m.created_at)}</span>
+                  {isMine && <CheckCheck size={13} />}
                 </div>
               </div>
-              <span className="tag emerald">Safe Cohort Verified</span>
-            </div>
 
-            <div className="chat-messages">
-              {messages.length === 0 ? (
-                <p className="muted" style={{ textAlign: 'center', marginTop: 40 }}>
-                  Say &ldquo;Hello!&rdquo; in your partner&rsquo;s native language to break the ice.
-                </p>
-              ) : (
-                messages.map((m) => {
-                  const mine = m.sender_id === currentUser.id;
-                  return (
-                    <div key={m.id} className={`msg-bubble ${mine ? 'mine' : ''}`}>
-                      <div>{m.body}</div>
-
-                      {m.message_corrections && m.message_corrections.length > 0 && (
-                        <div className="correction-box">
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                            <CheckCheck size={14} /> <b>Suggested Correction:</b>
-                          </div>
-                          <div style={{ marginTop: 3 }}>{m.message_corrections[0].corrected_text}</div>
-                          {m.message_corrections[0].explanation && (
-                            <div style={{ opacity: 0.85, fontSize: 11.5, marginTop: 2 }}>
-                              Note: {m.message_corrections[0].explanation}
-                            </div>
-                          )}
-                        </div>
-                      )}
-
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: 10,
-                          marginTop: 6,
-                          fontSize: 11,
-                          opacity: 0.8,
-                        }}
-                      >
-                        <span>{timeAgo(m.created_at)}</span>
-                        <div style={{ display: 'flex', gap: 6 }}>
-                          {m.body && (
-                            <button
-                              type="button"
-                              onClick={() => speakText(m.body!)}
-                              title="Listen to pronunciation"
-                              style={{
-                                background: 'transparent',
-                                border: 0,
-                                color: 'inherit',
-                                padding: 0,
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                              }}
-                            >
-                              <Volume2 size={13} />
-                            </button>
-                          )}
-                          {!mine && m.body && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setCorrectingMsg(m);
-                                setCorrectedText(m.body || '');
-                              }}
-                              title="Correct this sentence"
-                              style={{
-                                background: 'transparent',
-                                border: 0,
-                                color: 'inherit',
-                                padding: 0,
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: 3,
-                              }}
-                            >
-                              <Edit3 size={13} /> Correct
-                            </button>
-                          )}
-                          {m.body && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setSavingVocabMsg(m);
-                                setVocabTerm(m.body || '');
-                              }}
-                              title="Save to Vocabulary Notebook"
-                              style={{
-                                background: 'transparent',
-                                border: 0,
-                                color: 'inherit',
-                                padding: 0,
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: 3,
-                              }}
-                            >
-                              <BookmarkPlus size={13} /> Save
-                            </button>
-                          )}
-                        </div>
-                      </div>
+              {/* Inline Language Corrections */}
+              {(m.message_corrections || []).map((c) => (
+                <div key={c.id} className="ht-correction-card">
+                  <div style={{ fontSize: 11, fontWeight: 700, color: '#34d399', marginBottom: 2 }}>
+                    <Sparkles size={11} style={{ verticalAlign: 'middle' }} /> Native Correction
+                  </div>
+                  <div style={{ fontSize: 13, fontWeight: 600 }}>{c.corrected_text}</div>
+                  {c.explanation && (
+                    <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>
+                      {c.explanation}
                     </div>
-                  );
-                })
+                  )}
+                </div>
+              ))}
+
+              {/* Inline Correction Editor */}
+              {correctingId === m.id && (
+                <div className="ht-correction-editor">
+                  <input
+                    value={correctionText}
+                    onChange={(e) => setCorrectionText(e.target.value)}
+                    placeholder="Write corrected sentence..."
+                  />
+                  <input
+                    value={correctionNote}
+                    onChange={(e) => setCorrectionNote(e.target.value)}
+                    placeholder="Quick grammar tip (optional)..."
+                    style={{ marginTop: 6 }}
+                  />
+                  <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
+                    <button
+                      type="button"
+                      className="btn sm primary"
+                      onClick={() => handleSaveCorrection(m.id)}
+                    >
+                      <Check size={13} /> Send Correction
+                    </button>
+                    <button
+                      type="button"
+                      className="btn sm"
+                      onClick={() => setCorrectingId(null)}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
               )}
             </div>
+          );
+        })}
+        <div ref={bottomRef} />
+      </div>
 
-            <form className="chat-composer" onSubmit={sendMessage}>
-              <input
-                className="input-control"
-                placeholder="Write a message in any language…"
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                maxLength={2000}
-              />
-              <button className="btn primary" disabled={sending || !draft.trim()}>
-                <Send size={15} /> Send
-              </button>
-            </form>
-          </>
-        )}
-      </section>
-
-      {/* Sentence Correction Modal */}
-      {correctingMsg && (
-        <div className="modal-backdrop" onClick={() => setCorrectingMsg(null)}>
-          <div className="modal-box" onClick={(e) => e.stopPropagation()}>
-            <h3 style={{ marginTop: 0 }}>Suggest a Natural Correction</h3>
-            <p className="muted" style={{ fontSize: 13 }}>
-              Original: &ldquo;{correctingMsg.body}&rdquo;
-            </p>
-            <form className="auth-form" onSubmit={submitCorrection}>
-              <label>
-                Corrected sentence
-                <textarea
-                  required
-                  rows={2}
-                  value={correctedText}
-                  onChange={(e) => setCorrectedText(e.target.value)}
-                />
-              </label>
-              <label>
-                Grammar or vocabulary tip (optional)
-                <input
-                  value={explanation}
-                  onChange={(e) => setExplanation(e.target.value)}
-                  placeholder="e.g. Native speakers usually use present simple here."
-                />
-              </label>
-              <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
-                <button type="button" className="btn" onClick={() => setCorrectingMsg(null)}>
-                  Cancel
-                </button>
-                <button type="submit" className="btn primary">
-                  Send Correction
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Save Vocabulary Modal */}
-      {savingVocabMsg && (
-        <div className="modal-backdrop" onClick={() => setSavingVocabMsg(null)}>
-          <div className="modal-box" onClick={(e) => e.stopPropagation()}>
-            <h3 style={{ marginTop: 0 }}>Save to Vocabulary Notebook</h3>
-            <form className="auth-form" onSubmit={saveWordFromChat}>
-              <label>
-                Word or phrase
-                <input
-                  required
-                  value={vocabTerm}
-                  onChange={(e) => setVocabTerm(e.target.value)}
-                />
-              </label>
-              <label>
-                Meaning / Translation
-                <input
-                  required
-                  value={vocabTranslation}
-                  onChange={(e) => setVocabTranslation(e.target.value)}
-                  placeholder="Enter meaning in your native language"
-                />
-              </label>
-              <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
-                <button type="button" className="btn" onClick={() => setSavingVocabMsg(null)}>
-                  Cancel
-                </button>
-                <button type="submit" className="btn primary">
-                  Save Word
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {/* Bottom Message Composer */}
+      <form className="ht-composer" onSubmit={handleSendMessage}>
+        <input
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          placeholder="Write a message in any language..."
+          style={{ borderRadius: 999, flex: 1 }}
+        />
+        <button
+          type="submit"
+          className="btn primary"
+          disabled={sending || !draft.trim()}
+          style={{ borderRadius: 999, padding: '10px 18px', flexShrink: 0 }}
+        >
+          <Send size={16} />
+        </button>
+      </form>
     </div>
   );
 }
