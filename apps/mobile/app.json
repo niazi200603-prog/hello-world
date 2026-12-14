@@ -1,0 +1,19 @@
+{
+  "expo": {
+    "name": "HELLO WORLD",
+    "slug": "hello-world",
+    "scheme": "hello-world",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "newArchEnabled": true,
+    "plugins": ["expo-router"],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.helloworld.languageapp"
+    },
+    "android": {
+      "package": "com.helloworld.languageapp"
+    }
+  }
+}

@@ -1,0 +1,127 @@
+import type { Proficiency } from '@helloworld/shared';
+
+export interface ProfileRow {
+  id: string;
+  username: string;
+  display_name: string;
+  bio: string;
+  country_code: string | null;
+  birth_date: string | null;
+  visibility: 'public' | 'private';
+  membership: 'free' | 'vip';
+  is_admin: boolean;
+}
+
+export interface UserLanguageRow {
+  id?: string;
+  user_id?: string;
+  language_code: string;
+  proficiency: Proficiency;
+  is_native: boolean;
+  learning_goal?: string | null;
+}
+
+export interface InterestRow {
+  id: string;
+  name: string;
+}
+
+export interface PartnerProfile {
+  id: string;
+  username: string;
+  display_name: string;
+  bio: string;
+  country_code: string | null;
+  birth_date: string | null;
+  membership: 'free' | 'vip';
+  user_languages: UserLanguageRow[];
+  user_interests: { interest_id: string; interests?: { name: string } | null }[];
+}
+
+export interface PartnerRequestRow {
+  id: string;
+  sender_id: string;
+  recipient_id: string;
+  intro_message: string;
+  status: 'pending' | 'accepted' | 'declined';
+  created_at: string;
+  sender?: { display_name: string; username: string; country_code: string | null } | null;
+  recipient?: { display_name: string; username: string; country_code: string | null } | null;
+}
+
+export interface ConversationPreview {
+  id: string;
+  is_group: boolean;
+  title: string | null;
+  updated_at: string;
+  partner: {
+    id: string;
+    display_name: string;
+    username: string;
+    country_code: string | null;
+  } | null;
+}
+
+export interface MessageRow {
+  id: string;
+  conversation_id: string;
+  sender_id: string;
+  body: string | null;
+  created_at: string;
+  message_corrections?: {
+    id: string;
+    original_text: string;
+    corrected_text: string;
+    explanation: string | null;
+  }[];
+}
+
+export interface MomentRow {
+  id: string;
+  author_id: string;
+  language_code: string | null;
+  body: string;
+  visibility: 'public' | 'followers';
+  created_at: string;
+  profiles?: {
+    display_name: string;
+    username: string;
+    country_code: string | null;
+  } | null;
+  moment_likes?: { user_id: string }[];
+  comments?: {
+    id: string;
+    body: string;
+    is_correction: boolean;
+    created_at: string;
+    profiles?: { display_name: string; username: string } | null;
+  }[];
+}
+
+export interface VocabRow {
+  id: string;
+  language_code: string | null;
+  term: string;
+  translation: string;
+  example_sentence: string | null;
+  mastery_level: number;
+  created_at: string;
+}
+
+export interface UserSettingsRow {
+  user_id: string;
+  online_status_visible: boolean;
+  read_receipts: boolean;
+  allow_messages_from: 'everyone' | 'followers' | 'nobody';
+  theme: 'light' | 'dark' | 'system';
+}
+
+export interface ReportRow {
+  id: string;
+  reporter_id: string;
+  target_user_id: string | null;
+  reason: string;
+  details: string | null;
+  status: 'open' | 'reviewing' | 'resolved' | 'dismissed';
+  created_at: string;
+}
