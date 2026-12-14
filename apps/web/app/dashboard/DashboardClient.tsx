@@ -275,9 +275,6 @@ export default function DashboardClient() {
           }
         );
         setConversations(previews);
-        if (!activeConvId && previews.length > 0) {
-          setActiveConvId(previews[0].id);
-        }
       }
     }
 
@@ -291,7 +288,7 @@ export default function DashboardClient() {
     }
 
     setLoading(false);
-  }, [activeConvId, notify, router]);
+  }, [notify, router]);
 
   useEffect(() => {
     loadWorkspaceData();
@@ -492,7 +489,10 @@ export default function DashboardClient() {
 
           <button
             className={`nav-tab ${activeTab === 'talks' ? 'active' : ''}`}
-            onClick={() => setActiveTab('talks')}
+            onClick={() => {
+              setActiveTab('talks');
+              setActiveConvId(null);
+            }}
           >
             <span className="nav-tab-left">
               <MessageCircle size={17} /> Hello World
@@ -572,87 +572,50 @@ export default function DashboardClient() {
 
           {activeTab === 'talks' && (
             <div>
-              <div style={{ position: 'relative', marginBottom: 10 }}>
-                <Search
-                  size={16}
-                  style={{
-                    position: 'absolute',
-                    left: 14,
-                    top: '50%',
-                    transform: 'translateY(-50%)',
-                    color: 'var(--muted)',
-                  }}
-                />
-                <input
-                  style={{ paddingLeft: 38, borderRadius: 14 }}
-                  placeholder="Search conversations or partners..."
-                  value={talkSearch}
-                  onChange={(e) => setTalkSearch(e.target.value)}
-                />
-              </div>
-
-              <div className="ht-filter-row">
-                {(['all', 'online', 'unread', 'myturn'] as const).map((f) => (
-                  <button
-                    key={f}
-                    className={`ht-pill ${talkFilter === f ? 'active' : ''}`}
-                    onClick={() => setTalkFilter(f)}
-                  >
-                    {f === 'all'
-                      ? 'All'
-                      : f === 'online'
-                        ? 'Online'
-                        : f === 'unread'
-                          ? 'Unread'
-                          : 'My turn'}
-                  </button>
-                ))}
-                <span className="ht-pill">
-                  <ShieldCheck size={12} style={{ verticalAlign: 'middle' }} />{' '}
-                  {ageGroup === 'adult' ? '18+' : '13–17'}
-                </span>
-              </div>
-
-              <div className="ht-chat-list" style={{ marginBottom: 14 }}>
-                <div className="ht-chat-row" onClick={() => setActiveTab('voicelive')}>
-                  <div className="ht-avatar-wrap">
-                    <BrandLogo showText={false} size={34} />
-                    <span className="ht-flag-badge">{country.flag}</span>
-                  </div>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div
+              {!activeConvId && (
+                <>
+                  <div style={{ position: 'relative', marginBottom: 10 }}>
+                    <Search
+                      size={16}
                       style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 6,
+                        position: 'absolute',
+                        left: 14,
+                        top: '50%',
+                        transform: 'translateY(-50%)',
+                        color: 'var(--muted)',
                       }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <b style={{ fontSize: 15 }}>Hello World Assistant</b>
-                        <span className="tag emerald">
-                          <CheckCircle2 size={11} /> Official
-                        </span>
-                      </div>
-                      <span className="muted" style={{ fontSize: 11 }}>
-                        Now
-                      </span>
-                    </div>
-                    <div
-                      className="muted"
-                      style={{
-                        fontSize: 13,
-                        whiteSpace: 'nowrap',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        marginTop: 3,
-                      }}
-                    >
-                      Voice Rooms &amp; Live Streams are ready! Tap to explore live rooms.
-                    </div>
+                    />
+                    <input
+                      style={{ paddingLeft: 38, borderRadius: 14 }}
+                      placeholder="Search"
+                      value={talkSearch}
+                      onChange={(e) => setTalkSearch(e.target.value)}
+                    />
                   </div>
-                </div>
-              </div>
+
+                  <div className="ht-filter-row">
+                    {(['all', 'online', 'unread', 'myturn'] as const).map((f) => (
+                      <button
+                        key={f}
+                        className={`ht-pill ${talkFilter === f ? 'active' : ''}`}
+                        onClick={() => setTalkFilter(f)}
+                      >
+                        {f === 'all'
+                          ? 'All'
+                          : f === 'online'
+                            ? 'Online'
+                            : f === 'unread'
+                              ? 'Unread'
+                              : 'My turn'}
+                      </button>
+                    ))}
+                    <span className="ht-pill">
+                      <ShieldCheck size={12} style={{ verticalAlign: 'middle' }} />{' '}
+                      {ageGroup === 'adult' ? '18+' : '13–17'}
+                    </span>
+                  </div>
+                </>
+              )}
 
               <MessagesTab
                 currentUser={profile}
@@ -666,6 +629,46 @@ export default function DashboardClient() {
                 activeConvId={activeConvId}
                 onSelectConv={setActiveConvId}
                 onNotify={notify}
+                assistantRow={
+                  <div className="ht-chat-row" onClick={() => setActiveTab('voicelive')}>
+                    <div className="ht-avatar-wrap">
+                      <BrandLogo showText={false} size={38} />
+                      <span className="ht-flag-badge">{country.flag}</span>
+                    </div>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 6,
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <b style={{ fontSize: 16 }}>Hello World Assistant</b>
+                          <span className="tag emerald">
+                            <CheckCircle2 size={11} /> Official
+                          </span>
+                        </div>
+                        <span className="muted" style={{ fontSize: 12 }}>
+                          Now
+                        </span>
+                      </div>
+                      <div
+                        className="muted"
+                        style={{
+                          fontSize: 14,
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          marginTop: 4,
+                        }}
+                      >
+                        Voice Rooms &amp; Live Streams are ready! Tap to explore
+                      </div>
+                    </div>
+                  </div>
+                }
               />
             </div>
           )}
@@ -886,7 +889,10 @@ export default function DashboardClient() {
       <nav className="ht-bottom-bar" aria-label="Main navigation">
         <button
           className={`ht-bottom-btn ${activeTab === 'talks' ? 'active' : ''}`}
-          onClick={() => setActiveTab('talks')}
+          onClick={() => {
+            setActiveTab('talks');
+            setActiveConvId(null);
+          }}
         >
           <MessageCircle size={21} />
           <span>Hello World</span>
