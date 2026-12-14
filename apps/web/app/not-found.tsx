@@ -1,18 +1,37 @@
-import Link from 'next/link';
+export const dynamic = 'force-dynamic';
 
 export default function NotFound() {
   return (
-    <main className="auth-shell">
-      <div className="auth-card" style={{ textAlign: 'center' }}>
-        <span className="eyebrow">404</span>
-        <h1>Page not found</h1>
-        <p className="muted">The page you are looking for does not exist or has been moved.</p>
-        <div style={{ marginTop: 24 }}>
-          <Link className="btn primary" href="/">
-            Return to HELLO WORLD
-          </Link>
-        </div>
-      </div>
+    <main
+      style={{
+        minHeight: '100vh',
+        background: '#0e111a',
+        color: '#f5f7ff',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: 24,
+        textAlign: 'center',
+      }}
+    >
+      <h1 style={{ fontSize: 42, margin: '0 0 8px' }}>404</h1>
+      <p style={{ opacity: 0.75, marginBottom: 20 }}>
+        This page could not be found.
+      </p>
+      <a
+        href="/"
+        style={{
+          padding: '10px 20px',
+          borderRadius: 999,
+          background: '#7c5cff',
+          color: '#fff',
+          fontWeight: 700,
+          textDecoration: 'none',
+        }}
+      >
+        Back to Hello World
+      </a>
     </main>
   );
 }
