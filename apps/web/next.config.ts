@@ -3,15 +3,12 @@ import path from 'path';
 
 const nextConfig: NextConfig = {
   webpack: (config, { isServer }) => {
-    const reactPath = path.dirname(require.resolve('react/package.json'));
-    const reactDomPath = path.dirname(require.resolve('react-dom/package.json'));
-    config.resolve.alias = {
-      ...config.resolve.alias,
-      react: reactPath,
-      'react-dom': reactDomPath,
-    };
-    if (isServer) {
-      config.externals = Array.isArray(config.externals) ? config.externals : [];
+    if (!isServer) {
+      config.resolve.alias = {
+        ...config.resolve.alias,
+        react: path.dirname(require.resolve('react/package.json')),
+        'react-dom': path.dirname(require.resolve('react-dom/package.json')),
+      };
     }
     return config;
   },
