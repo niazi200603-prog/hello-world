@@ -13,7 +13,18 @@ import {
   Volume2,
 } from 'lucide-react';
 import { supabase } from '../../../lib/supabase';
-import { formatRelativeTime, getCountryInfo } from '../../../lib/helpers';
+import { getCountryInfo } from '../../../lib/helpers';
+
+function formatRelativeTime(dateStr?: string | null): string {
+  if (!dateStr) return '';
+  const diffSec = Math.max(0, Math.floor((Date.now() - new Date(dateStr).getTime()) / 1000));
+  if (diffSec < 60) return 'Now';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  return new Date(dateStr).toLocaleDateString([], { month: 'short', day: 'numeric' });
+}
 import type { ConversationPreview, MessageRow, ProfileRow } from '../../../lib/types';
 
 interface MessagesTabProps {
