@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../../lib/supabase';
 import { getCountryInfo } from '../../../lib/helpers';
+import type { ConversationPreview, MessageRow, ProfileRow } from '../../../lib/types';
 
 function formatRelativeTime(dateStr?: string | null): string {
   if (!dateStr) return '';
@@ -25,7 +26,6 @@ function formatRelativeTime(dateStr?: string | null): string {
   if (diffHr < 24) return `${diffHr}h ago`;
   return new Date(dateStr).toLocaleDateString([], { month: 'short', day: 'numeric' });
 }
-import type { ConversationPreview, MessageRow, ProfileRow } from '../../../lib/types';
 
 interface MessagesTabProps {
   currentUser: ProfileRow;
@@ -57,7 +57,6 @@ export default function MessagesTab({
 
   const activeConversation = conversations.find((c) => c.id === activeConvId) || null;
 
-  // Fetch latest message preview for each conversation in the vertical list
   useEffect(() => {
     if (!supabase || conversations.length === 0) return;
     let cancelled = false;
@@ -76,13 +75,13 @@ export default function MessagesTab({
       const map: Record<string, { body: string; created_at: string; sender_id: string }> = {};
       for (const row of data as {
         conversation_id: string;
-        body: string;
+        body: string | null;
         created_at: string;
         sender_id: string;
       }[]) {
         if (!map[row.conversation_id]) {
           map[row.conversation_id] = {
-            body: row.body,
+            body: row.body || '',
             created_at: row.created_at,
             sender_id: row.sender_id,
           };
@@ -125,7 +124,6 @@ export default function MessagesTab({
     loadMessages();
   }, [loadMessages]);
 
-  // Realtime subscription for incoming messages & corrections
   useEffect(() => {
     if (!supabase || !activeConvId) return;
 
@@ -213,7 +211,8 @@ export default function MessagesTab({
     }
   }
 
-  function handleSpeak(text: string) {
+  function handleSpeak(text: string | null) {
+    if (!text) return;
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
       const utterance = new SpeechSynthesisUtterance(text);
@@ -221,13 +220,9 @@ export default function MessagesTab({
     }
   }
 
-  // =========================================================================
-  // VIEW 1: VERTICAL 1-BY-1 CHAT LIST (Exact HelloTalk Style)
-  // =========================================================================
   if (!activeConversation) {
     return (
       <div className="ht-chat-list">
-        {/* Official Assistant Row Passed From Dashboard */}
         {assistantRow}
 
         {conversations.length === 0 ? (
@@ -255,13 +250,11 @@ export default function MessagesTab({
                   if (e.key === 'Enter' || e.key === ' ') onSelectConv(conv.id);
                 }}
               >
-                {/* Circular Avatar + Bottom-Left Country Flag Badge */}
                 <div className="ht-avatar-wrap">
                   <div className="ht-avatar-circle">{initial}</div>
                   <span className="ht-flag-badge">{country.flag}</span>
                 </div>
 
-                {/* Middle: Name + Last Message Preview */}
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div
                     style={{
@@ -327,9 +320,6 @@ export default function MessagesTab({
     );
   }
 
-  // =========================================================================
-  // VIEW 2: FULL-SCREEN 1-ON-1 CHAT THREAD (With ← Back Button)
-  // =========================================================================
   const partnerName =
     activeConversation.partner?.display_name || activeConversation.title || 'Language Partner';
   const partnerCountry = getCountryInfo(activeConversation.partner?.country_code);
@@ -337,7 +327,6 @@ export default function MessagesTab({
 
   return (
     <div className="ht-thread-shell">
-      {/* Top Partner Header with Back Arrow */}
       <div className="ht-thread-header">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
           <button
@@ -398,7 +387,6 @@ export default function MessagesTab({
         </div>
       </div>
 
-      {/* Scrollable Chat Messages */}
       <div className="ht-thread-body">
         {messages.length === 0 && (
           <p className="muted" style={{ textAlign: 'center', margin: 'auto', fontSize: 13 }}>
@@ -412,7 +400,7 @@ export default function MessagesTab({
             <div key={m.id} className={`ht-msg-row ${isMine ? 'mine' : 'theirs'}`}>
               <div className={`ht-bubble ${isMine ? 'mine' : 'theirs'}`}>
                 <div style={{ fontSize: 15, lineHeight: 1.45, wordBreak: 'break-word' }}>
-                  {m.body}
+                  {m.body || ''}
                 </div>
 
                 <div
@@ -447,7 +435,7 @@ export default function MessagesTab({
                       type="button"
                       onClick={() => {
                         setCorrectingId(m.id);
-                        setCorrectionText(m.body);
+                        setCorrectionText(m.body || '');
                         setCorrectionNote('');
                       }}
                       style={{
@@ -469,7 +457,6 @@ export default function MessagesTab({
                 </div>
               </div>
 
-              {/* Inline Language Corrections */}
               {(m.message_corrections || []).map((c) => (
                 <div key={c.id} className="ht-correction-card">
                   <div style={{ fontSize: 11, fontWeight: 700, color: '#34d399', marginBottom: 2 }}>
@@ -484,7 +471,6 @@ export default function MessagesTab({
                 </div>
               ))}
 
-              {/* Inline Correction Editor */}
               {correctingId === m.id && (
                 <div className="ht-correction-editor">
                   <input
@@ -522,7 +508,6 @@ export default function MessagesTab({
         <div ref={bottomRef} />
       </div>
 
-      {/* Bottom Message Composer */}
       <form className="ht-composer" onSubmit={handleSendMessage}>
         <input
           value={draft}
