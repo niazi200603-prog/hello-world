@@ -63,3 +63,57 @@ body {
     padding-bottom: 24px !important;
   }
 }
+/* ===== Upper Header Bar & Sub-Nav Alignment Fix ===== */
+.ht-topbar {
+  width: 100%;
+  box-sizing: border-box;
+  padding-top: calc(10px + env(safe-area-inset-top, 0px));
+}
+
+.ht-topbar-row {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  width: 100%;
+  gap: 8px;
+  padding: 0 14px;
+  box-sizing: border-box;
+}
+
+.ht-topbar-row > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.ht-title {
+  margin: 0;
+  font-size: 17px !important;
+  font-weight: 800;
+  white-space: nowrap !important;
+  line-height: 1.2;
+}
+
+.ht-subnav-strip {
+  display: flex !important;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 6px;
+  padding: 10px 14px 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  box-sizing: border-box;
+}
+
+.ht-subnav-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.ht-subnav-item {
+  white-space: nowrap !important;
+  flex-shrink: 0;
+  font-size: 13px;
+  padding: 4px 6px;
+}
