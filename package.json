@@ -1,18 +1,9 @@
 {
-  "name": "hello-world-platform",
+  "name": "hello-world-monorepo",
   "private": true,
-  "version": "0.2.0",
-  "workspaces": [
-    "apps/*",
-    "packages/*"
-  ],
   "scripts": {
-    "dev:web": "npm --workspace @helloworld/web run dev",
-    "build:web": "npm --workspace @helloworld/web run build",
-    "lint:web": "npm --workspace @helloworld/web run lint",
-    "typecheck": "npm --workspaces --if-present run typecheck"
-  },
-  "engines": {
-    "node": ">=20"
+    "dev:web": "npm --prefix apps/web run dev",
+    "build:web": "npm --prefix apps/web run build",
+    "start:web": "npm --prefix apps/web run start"
   }
 }
