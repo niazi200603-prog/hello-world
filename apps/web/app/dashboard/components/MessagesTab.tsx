@@ -2,15 +2,19 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ArrowLeft,
   Check,
-  CheckCheck,
-  Edit3,
+  ChevronLeft,
+  Gift,
+  Image as ImageIcon,
+  MessageSquarePlus,
   Mic,
+  MoreHorizontal,
   Pause,
   Phone,
   Play,
+  Plus,
   Send,
+  Smile,
   Sparkles,
   Trash2,
   Video,
@@ -22,6 +26,88 @@ import type { ConversationPreview, MessageRow, ProfileRow } from '../../../lib/t
 
 const MAX_VOICE_SECONDS = 60;
 const VOICE_BUCKET = 'voice-messages';
+const QUICK_EMOJIS = ['👋', '😊', '🙏', '👍', '❤️', '😂', '🎉', '✨'];
+const COUNTRY_TIMEZONES: Record<string, string> = {
+  PK: 'Asia/Karachi',
+  US: 'America/New_York',
+  GB: 'Europe/London',
+  CA: 'America/Toronto',
+  CN: 'Asia/Shanghai',
+  JP: 'Asia/Tokyo',
+  KR: 'Asia/Seoul',
+  ES: 'Europe/Madrid',
+  MX: 'America/Mexico_City',
+  FR: 'Europe/Paris',
+  DE: 'Europe/Berlin',
+  IT: 'Europe/Rome',
+  BR: 'America/Sao_Paulo',
+  SA: 'Asia/Riyadh',
+  AE: 'Asia/Dubai',
+  TR: 'Europe/Istanbul',
+  IN: 'Asia/Kolkata',
+  BD: 'Asia/Dhaka',
+  ID: 'Asia/Jakarta',
+  RU: 'Europe/Moscow',
+  NL: 'Europe/Amsterdam',
+  IR: 'Asia/Tehran',
+  AF: 'Asia/Kabul',
+  AU: 'Australia/Sydney',
+};
+
+function getPartnerLocalTime(countryCode?: string | null): string {
+  const tz = countryCode ? COUNTRY_TIMEZONES[countryCode.toUpperCase()] : undefined;
+  try {
+    return new Intl.DateTimeFormat('en-US', {
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+      ...(tz ? { timeZone: tz } : {}),
+    })
+      .format(new Date())
+      .toLowerCase()
+      .replace(/\s+/g, '');
+  } catch {
+    return new Intl.DateTimeFormat('en-US', {
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    })
+      .format(new Date())
+      .toLowerCase()
+      .replace(/\s+/g, '');
+  }
+}
+
+function formatMessageDividerTime(dateStr: string): string {
+  const date = new Date(dateStr);
+  const now = new Date();
+  const sameDay =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate();
+
+  const timePart = date.toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+
+  if (sameDay) return timePart;
+  const datePart = date.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  return `${datePart} · ${timePart}`;
+}
+
+function shouldShowTimeDivider(prevStr: string | undefined, currStr: string): boolean {
+  if (!prevStr) return true;
+  const prev = new Date(prevStr);
+  const curr = new Date(currStr);
+  if (curr.getTime() - prev.getTime() >= 5 * 60 * 1000) return true;
+  return (
+    prev.getFullYear() !== curr.getFullYear() ||
+    prev.getMonth() !== curr.getMonth() ||
+    prev.getDate() !== curr.getDate()
+  );
+}
 
 function formatRelativeTime(dateStr?: string | null): string {
   if (!dateStr) return '';
@@ -90,7 +176,6 @@ interface VoiceMessagePlayerProps {
   messageId: string;
   mediaPath: string;
   fallbackDurationSec: number | null;
-  isMine: boolean;
   isActive: boolean;
   onActivate: (id: string | null) => void;
   onError: (msg: string) => void;
@@ -100,7 +185,6 @@ function VoiceMessagePlayer({
   messageId,
   mediaPath,
   fallbackDurationSec,
-  isMine,
   isActive,
   onActivate,
   onError,
@@ -203,9 +287,7 @@ function VoiceMessagePlayer({
         display: 'flex',
         alignItems: 'center',
         gap: 10,
-        minWidth: 200,
-        maxWidth: 260,
-        padding: '2px 0',
+        width: '100%',
       }}
     >
       <audio
@@ -243,8 +325,8 @@ function VoiceMessagePlayer({
         aria-label={isPlaying ? 'Pause voice message' : 'Play voice message'}
         title={isPlaying ? 'Pause' : 'Play'}
         style={{
-          width: 34,
-          height: 34,
+          width: 26,
+          height: 26,
           borderRadius: '50%',
           border: 'none',
           cursor: audioSrc ? 'pointer' : 'not-allowed',
@@ -252,47 +334,60 @@ function VoiceMessagePlayer({
           alignItems: 'center',
           justifyContent: 'center',
           flexShrink: 0,
-          background: isMine ? 'rgba(255, 255, 255, 0.22)' : 'var(--accent)',
+          background: 'rgba(255, 255, 255, 0.16)',
           color: '#ffffff',
+          padding: 0,
         }}
       >
-        {isPlaying ? <Pause size={15} /> : <Play size={15} style={{ marginLeft: 1 }} />}
+        {isPlaying ? (
+          <Pause size={13} fill="currentColor" />
+        ) : (
+          <Play size={13} fill="currentColor" style={{ marginLeft: 1 }} />
+        )}
       </button>
 
-      <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
+      <div
+        onClick={handleSeek}
+        role="slider"
+        aria-label="Voice message progress"
+        aria-valuemin={0}
+        aria-valuemax={Math.round(effectiveDuration)}
+        aria-valuenow={Math.round(currentTime)}
+        tabIndex={0}
+        style={{
+          flex: 1,
+          minWidth: 64,
+          height: 4,
+          borderRadius: 999,
+          cursor: effectiveDuration > 0 ? 'pointer' : 'default',
+          background: 'rgba(255, 255, 255, 0.25)',
+          overflow: 'hidden',
+        }}
+      >
         <div
-          onClick={handleSeek}
-          role="slider"
-          aria-label="Voice message progress"
-          aria-valuemin={0}
-          aria-valuemax={Math.round(effectiveDuration)}
-          aria-valuenow={Math.round(currentTime)}
-          tabIndex={0}
           style={{
-            height: 6,
+            width: `${progressPct}%`,
+            height: '100%',
             borderRadius: 999,
-            cursor: effectiveDuration > 0 ? 'pointer' : 'default',
-            background: isMine ? 'rgba(255, 255, 255, 0.28)' : 'var(--border)',
-            overflow: 'hidden',
+            background: '#ffffff',
+            transition: 'width 0.1s linear',
           }}
-        >
-          <div
-            style={{
-              width: `${progressPct}%`,
-              height: '100%',
-              borderRadius: 999,
-              background: isMine ? '#ffffff' : 'var(--accent)',
-              transition: 'width 0.1s linear',
-            }}
-          />
-        </div>
-
-        <div style={{ fontSize: 11, opacity: 0.85, fontVariantNumeric: 'tabular-nums' }}>
-          {isPlaying || currentTime > 0
-            ? formatAudioDuration(currentTime)
-            : formatAudioDuration(effectiveDuration)}
-        </div>
+        />
       </div>
+
+      <span
+        style={{
+          fontSize: 13,
+          fontWeight: 600,
+          color: '#ffffff',
+          fontVariantNumeric: 'tabular-nums',
+          flexShrink: 0,
+        }}
+      >
+        {isPlaying || currentTime > 0
+          ? formatAudioDuration(currentTime)
+          : formatAudioDuration(effectiveDuration)}
+      </span>
     </div>
   );
 }
@@ -326,6 +421,8 @@ export default function MessagesTab({
   const [isRecording, setIsRecording] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [activeAudioId, setActiveAudioId] = useState<string | null>(null);
+  const [showHeaderMenu, setShowHeaderMenu] = useState(false);
+  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
@@ -359,6 +456,8 @@ export default function MessagesTab({
       setIsRecording(false);
       setRecordingSeconds(0);
       setActiveAudioId(null);
+      setShowHeaderMenu(false);
+      setShowEmojiPicker(false);
     };
   }, [activeConvId, cleanupRecorderResources]);
 
@@ -769,289 +868,423 @@ export default function MessagesTab({
     activeConversation.partner?.display_name || activeConversation.title || 'Language Partner';
   const partnerCountry = getCountryInfo(activeConversation.partner?.country_code);
   const partnerInitial = partnerName.slice(0, 1).toUpperCase();
+  const partnerLocalTime = getPartnerLocalTime(activeConversation.partner?.country_code);
+
+  let latestSentMessageId: string | null = null;
+  let latestPartnerTextMessage: MessageRow | null = null;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const msg = messages[i];
+    if (!latestSentMessageId && msg.sender_id === currentUser.id) {
+      latestSentMessageId = msg.id;
+    }
+    if (
+      !latestPartnerTextMessage &&
+      msg.sender_id !== currentUser.id &&
+      msg.message_type !== 'audio' &&
+      Boolean(msg.body)
+    ) {
+      latestPartnerTextMessage = msg;
+    }
+    if (latestSentMessageId && latestPartnerTextMessage) break;
+  }
+
+  function handleOpenCorrectionForLatest() {
+    if (!latestPartnerTextMessage) {
+      onNotify('Wait for a text message from your partner to suggest a correction.');
+      return;
+    }
+    setCorrectingId(latestPartnerTextMessage.id);
+    setCorrectionText(latestPartnerTextMessage.body || '');
+    setCorrectionNote('');
+  }
 
   return (
     <div className="ht-thread-shell">
       <div className="ht-thread-header">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0 }}>
           <button
             type="button"
-            className="btn icon-only"
+            className="ht-header-icon-btn"
             onClick={() => onSelectConv(null)}
             aria-label="Back to all chats"
             title="Back to chats"
           >
-            <ArrowLeft size={19} />
+            <ChevronLeft size={24} />
           </button>
-
-          <div className="ht-avatar-wrap" style={{ width: 40, height: 40 }}>
-            <div className="ht-avatar-circle" style={{ width: 40, height: 40, fontSize: 16 }}>
-              {partnerInitial}
-            </div>
-            <span className="ht-flag-badge" style={{ width: 17, height: 17, fontSize: 10 }}>
-              {partnerCountry.flag}
-            </span>
-          </div>
 
           <div style={{ minWidth: 0 }}>
             <div
               style={{
-                fontWeight: 800,
+                fontWeight: 700,
                 fontSize: 16,
+                color: '#f5f7ff',
                 whiteSpace: 'nowrap',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
+                lineHeight: 1.25,
               }}
             >
               {partnerName}
             </div>
-            <div className="muted" style={{ fontSize: 11 }}>
-              {partnerCountry.name} · Tap <Edit3 size={10} style={{ verticalAlign: 'middle' }} /> to
-              correct
+            <div
+              style={{
+                fontSize: 12,
+                color: '#8e8e98',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                lineHeight: 1.25,
+              }}
+            >
+              {partnerLocalTime} · {partnerCountry.name}
             </div>
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
           <button
             type="button"
-            className="btn icon-only"
+            className="ht-header-icon-btn"
             onClick={() => onNotify('Voice call ready — connect LiveKit next!')}
+            aria-label="Voice Call"
             title="Voice Call"
           >
-            <Phone size={16} />
+            <Phone size={19} />
           </button>
           <button
             type="button"
-            className="btn icon-only"
-            onClick={() => onNotify('Video call ready — connect LiveKit next!')}
-            title="Video Call"
+            className="ht-header-icon-btn"
+            onClick={() => setShowHeaderMenu((prev) => !prev)}
+            aria-label="Chat options"
+            title="More options"
           >
-            <Video size={16} />
+            <MoreHorizontal size={20} />
           </button>
         </div>
+
+        {showHeaderMenu && (
+          <div className="ht-header-menu">
+            <button
+              type="button"
+              className="ht-header-menu-item"
+              onClick={() => {
+                setShowHeaderMenu(false);
+                onNotify('Video call ready — connect LiveKit next!');
+              }}
+            >
+              <Video size={15} /> Video Call
+            </button>
+            <button
+              type="button"
+              className="ht-header-menu-item"
+              onClick={() => {
+                setShowHeaderMenu(false);
+                handleOpenCorrectionForLatest();
+              }}
+            >
+              <MessageSquarePlus size={15} /> Suggest Correction
+            </button>
+          </div>
+        )}
       </div>
 
-      <div className="ht-thread-body">
+      <div className="ht-thread-body" onClick={() => showHeaderMenu && setShowHeaderMenu(false)}>
         {messages.length === 0 && (
-          <p className="muted" style={{ textAlign: 'center', margin: 'auto', fontSize: 13 }}>
-            Say hello to <b>{partnerName}</b> in your target language!
+          <p style={{ textAlign: 'center', margin: 'auto', fontSize: 13, color: '#8e8e98' }}>
+            Say hello to <b style={{ color: '#f5f7ff' }}>{partnerName}</b> in your target language!
           </p>
         )}
 
-        {messages.map((m) => {
+        {messages.map((m, index) => {
           const isMine = m.sender_id === currentUser.id;
           const isAudioMessage =
             (m.message_type === 'audio' || m.media_path?.startsWith('data:audio')) &&
             Boolean(m.media_path);
+          const showDivider = shouldShowTimeDivider(
+            index > 0 ? messages[index - 1].created_at : undefined,
+            m.created_at
+          );
+          const isLatestSent = isMine && m.id === latestSentMessageId;
+
           return (
-            <div key={m.id} className={`ht-msg-row ${isMine ? 'mine' : 'theirs'}`}>
-              <div className={`ht-bubble ${isMine ? 'mine' : 'theirs'}`}>
-                {isAudioMessage && m.media_path ? (
-                  <VoiceMessagePlayer
-                    messageId={m.id}
-                    mediaPath={m.media_path}
-                    fallbackDurationSec={parseBodyDurationSeconds(m.body)}
-                    isMine={isMine}
-                    isActive={activeAudioId === m.id}
-                    onActivate={setActiveAudioId}
-                    onError={(msg) => onNotify(msg, true)}
-                  />
+            <div key={m.id} style={{ display: 'flex', flexDirection: 'column' }}>
+              {showDivider && (
+                <div className="ht-time-divider">{formatMessageDividerTime(m.created_at)}</div>
+              )}
+
+              <div className={`ht-msg-row ${isMine ? 'mine' : 'theirs'}`}>
+                {isMine ? (
+                  <div className={`ht-bubble ${isAudioMessage ? 'ht-voice-bubble' : 'mine'}`}>
+                    {isAudioMessage && m.media_path ? (
+                      <VoiceMessagePlayer
+                        messageId={m.id}
+                        mediaPath={m.media_path}
+                        fallbackDurationSec={parseBodyDurationSeconds(m.body)}
+                        isActive={activeAudioId === m.id}
+                        onActivate={setActiveAudioId}
+                        onError={(msg) => onNotify(msg, true)}
+                      />
+                    ) : (
+                      <span>{m.body || ''}</span>
+                    )}
+                  </div>
                 ) : (
-                  <div style={{ fontSize: 15, lineHeight: 1.45, wordBreak: 'break-word' }}>
-                    {m.body || ''}
+                  <div className="ht-partner-msg-wrap">
+                    <div className="ht-msg-avatar-wrap">
+                      <div className="ht-msg-avatar-circle">{partnerInitial}</div>
+                      <span className="ht-msg-flag-badge">{partnerCountry.flag}</span>
+                    </div>
+
+                    <div className="ht-partner-bubble-row">
+                      <div className={`ht-bubble ${isAudioMessage ? 'ht-voice-bubble' : 'theirs'}`}>
+                        {isAudioMessage && m.media_path ? (
+                          <VoiceMessagePlayer
+                            messageId={m.id}
+                            mediaPath={m.media_path}
+                            fallbackDurationSec={parseBodyDurationSeconds(m.body)}
+                            isActive={activeAudioId === m.id}
+                            onActivate={setActiveAudioId}
+                            onError={(msg) => onNotify(msg, true)}
+                          />
+                        ) : (
+                          <span>{m.body || ''}</span>
+                        )}
+                      </div>
+
+                      {!isAudioMessage && (
+                        <button
+                          type="button"
+                          className="ht-side-action-btn"
+                          onClick={() => handleSpeak(m.body)}
+                          aria-label="Listen or translate"
+                          title="Listen to pronunciation"
+                        >
+                          {m.body && m.body.length > 0 ? (
+                            <span style={{ fontSize: 10, letterSpacing: '-0.03em' }}>文A</span>
+                          ) : (
+                            <Volume2 size={13} />
+                          )}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 )}
 
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'flex-end',
-                    gap: 8,
-                    marginTop: 5,
-                    fontSize: 11,
-                    opacity: 0.72,
-                  }}
-                >
-                  {!isAudioMessage && (
-                    <button
-                      type="button"
-                      onClick={() => handleSpeak(m.body)}
-                      style={{
-                        background: 'none',
-                        border: 'none',
-                        color: 'inherit',
-                        padding: 0,
-                        cursor: 'pointer',
-                        display: 'inline-flex',
-                      }}
-                      title="Listen to pronunciation"
-                    >
-                      <Volume2 size={13} />
-                    </button>
-                  )}
+                {isLatestSent && <div className="ht-sent-status">Sent</div>}
 
-                  {!isMine && !isAudioMessage && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCorrectingId(m.id);
-                        setCorrectionText(m.body || '');
-                        setCorrectionNote('');
-                      }}
-                      style={{
-                        background: 'none',
-                        border: 'none',
-                        color: 'inherit',
-                        padding: 0,
-                        cursor: 'pointer',
-                        display: 'inline-flex',
-                      }}
-                      title="Suggest correction"
-                    >
-                      <Edit3 size={13} />
-                    </button>
-                  )}
-
-                  <span>{formatRelativeTime(m.created_at)}</span>
-                  {isMine && <CheckCheck size={13} />}
-                </div>
-              </div>
-
-              {(m.message_corrections || []).map((c) => (
-                <div key={c.id} className="ht-correction-card">
-                  <div style={{ fontSize: 11, fontWeight: 700, color: '#34d399', marginBottom: 2 }}>
-                    <Sparkles size={11} style={{ verticalAlign: 'middle' }} /> Native Correction
-                  </div>
-                  <div style={{ fontSize: 13, fontWeight: 600 }}>{c.corrected_text}</div>
-                  {c.explanation && (
-                    <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>
-                      {c.explanation}
+                {(m.message_corrections || []).map((c) => (
+                  <div key={c.id} className="ht-correction-card">
+                    <div style={{ fontSize: 11, fontWeight: 700, color: '#34d399', marginBottom: 2 }}>
+                      <Sparkles size={11} style={{ verticalAlign: 'middle' }} /> Native Correction
                     </div>
-                  )}
-                </div>
-              ))}
-
-              {correctingId === m.id && (
-                <div className="ht-correction-editor">
-                  <input
-                    value={correctionText}
-                    onChange={(e) => setCorrectionText(e.target.value)}
-                    placeholder="Write corrected sentence..."
-                  />
-                  <input
-                    value={correctionNote}
-                    onChange={(e) => setCorrectionNote(e.target.value)}
-                    placeholder="Quick grammar tip (optional)..."
-                    style={{ marginTop: 6 }}
-                  />
-                  <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
-                    <button
-                      type="button"
-                      className="btn sm primary"
-                      onClick={() => handleSaveCorrection(m.id)}
-                    >
-                      <Check size={13} /> Send Correction
-                    </button>
-                    <button
-                      type="button"
-                      className="btn sm"
-                      onClick={() => setCorrectingId(null)}
-                    >
-                      Cancel
-                    </button>
+                    <div style={{ fontSize: 13, fontWeight: 600 }}>{c.corrected_text}</div>
+                    {c.explanation && (
+                      <div style={{ fontSize: 11, marginTop: 2, color: '#a1a1aa' }}>
+                        {c.explanation}
+                      </div>
+                    )}
                   </div>
-                </div>
-              )}
+                ))}
+
+                {correctingId === m.id && (
+                  <div className="ht-correction-editor">
+                    <input
+                      value={correctionText}
+                      onChange={(e) => setCorrectionText(e.target.value)}
+                      placeholder="Write corrected sentence..."
+                    />
+                    <input
+                      value={correctionNote}
+                      onChange={(e) => setCorrectionNote(e.target.value)}
+                      placeholder="Quick grammar tip (optional)..."
+                      style={{ marginTop: 6 }}
+                    />
+                    <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
+                      <button
+                        type="button"
+                        className="btn sm primary"
+                        onClick={() => handleSaveCorrection(m.id)}
+                      >
+                        <Check size={13} /> Send Correction
+                      </button>
+                      <button
+                        type="button"
+                        className="btn sm"
+                        onClick={() => setCorrectingId(null)}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           );
         })}
         <div ref={bottomRef} />
       </div>
 
-      <form className="ht-composer" onSubmit={handleSendMessage}>
-        {isRecording ? (
-          <>
-            <button
-              type="button"
-              className="btn icon-only"
-              onClick={handleCancelRecording}
-              aria-label="Cancel voice recording"
-              title="Cancel recording"
-              style={{ borderRadius: 999, flexShrink: 0 }}
-            >
-              <Trash2 size={16} />
-            </button>
-            <div
-              style={{
-                flex: 1,
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-                padding: '9px 14px',
-                borderRadius: 999,
-                background: 'var(--bg)',
-                border: '1px solid var(--border)',
-                fontSize: 14,
-                fontVariantNumeric: 'tabular-nums',
-              }}
-            >
-              <span
-                style={{
-                  width: 8,
-                  height: 8,
-                  borderRadius: '50%',
-                  background: '#ef4444',
-                  flexShrink: 0,
+      <form className="ht-composer-wrap" onSubmit={handleSendMessage}>
+        {showEmojiPicker && (
+          <div className="ht-emoji-strip">
+            {QUICK_EMOJIS.map((emoji) => (
+              <button
+                key={emoji}
+                type="button"
+                className="ht-emoji-btn"
+                onClick={() => {
+                  setDraft((prev) => `${prev}${emoji}`);
+                  setShowEmojiPicker(false);
                 }}
-              />
-              <span>
-                Recording {formatAudioDuration(recordingSeconds)} /{' '}
-                {formatAudioDuration(MAX_VOICE_SECONDS)}
-              </span>
-            </div>
-            <button
-              type="button"
-              className="btn primary"
-              onClick={handleStopAndSendRecording}
-              disabled={sending}
-              aria-label="Send voice message"
-              title="Stop and send voice message"
-              style={{ borderRadius: 999, padding: '10px 18px', flexShrink: 0 }}
-            >
-              <Send size={16} />
-            </button>
-          </>
-        ) : (
-          <>
-            <input
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              placeholder="Write a message in any language..."
-              style={{ borderRadius: 999, flex: 1 }}
-            />
-            <button
-              type="button"
-              className="btn icon-only"
-              onClick={handleStartRecording}
-              disabled={sending}
-              aria-label="Record voice message"
-              title="Record voice message"
-              style={{ borderRadius: 999, flexShrink: 0 }}
-            >
-              <Mic size={16} />
-            </button>
-            <button
-              type="submit"
-              className="btn primary"
-              disabled={sending || !draft.trim()}
-              style={{ borderRadius: 999, padding: '10px 18px', flexShrink: 0 }}
-            >
-              <Send size={16} />
-            </button>
-          </>
+              >
+                {emoji}
+              </button>
+            ))}
+          </div>
         )}
+
+        <div className="ht-composer-row1">
+          {isRecording ? (
+            <div className="ht-composer-pill">
+              <button
+                type="button"
+                className="ht-composer-action-btn"
+                onClick={handleCancelRecording}
+                aria-label="Cancel voice recording"
+                title="Cancel recording"
+                style={{ marginLeft: -8 }}
+              >
+                <Trash2 size={17} />
+              </button>
+              <div
+                style={{
+                  flex: 1,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  fontSize: 14,
+                  color: '#f5f7ff',
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+              >
+                <span
+                  style={{
+                    width: 8,
+                    height: 8,
+                    borderRadius: '50%',
+                    background: '#ef4444',
+                    flexShrink: 0,
+                  }}
+                />
+                <span>
+                  Recording {formatAudioDuration(recordingSeconds)} /{' '}
+                  {formatAudioDuration(MAX_VOICE_SECONDS)}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="ht-composer-action-btn send"
+                onClick={handleStopAndSendRecording}
+                disabled={sending}
+                aria-label="Send voice message"
+                title="Stop and send voice message"
+              >
+                <Send size={16} />
+              </button>
+            </div>
+          ) : (
+            <div className="ht-composer-pill">
+              <input
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                placeholder="Type a message..."
+              />
+              {draft.trim().length > 0 ? (
+                <button
+                  type="submit"
+                  className="ht-composer-action-btn send"
+                  disabled={sending}
+                  aria-label="Send message"
+                  title="Send message"
+                >
+                  <Send size={16} />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="ht-composer-action-btn"
+                  onClick={handleStartRecording}
+                  disabled={sending}
+                  aria-label="Record voice message"
+                  title="Record voice message"
+                >
+                  <Mic size={18} />
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="ht-composer-toolbar">
+          <button
+            type="button"
+            className="ht-toolbar-icon-btn"
+            onClick={() => onNotify('More attachments coming soon!')}
+            aria-label="More options"
+            title="More"
+          >
+            <Plus size={20} strokeWidth={1.75} />
+          </button>
+          <button
+            type="button"
+            className="ht-toolbar-icon-btn"
+            onClick={() => onNotify('Image sharing coming soon!')}
+            aria-label="Send image"
+            title="Image"
+          >
+            <ImageIcon size={19} strokeWidth={1.75} />
+          </button>
+          <button
+            type="button"
+            className="ht-toolbar-icon-btn"
+            onClick={() => setShowEmojiPicker((prev) => !prev)}
+            aria-label="Insert emoji"
+            title="Emoji"
+          >
+            <Smile size={19} strokeWidth={1.75} />
+          </button>
+          <button
+            type="button"
+            className="ht-toolbar-icon-btn"
+            onClick={() => onNotify('Language gifts coming soon!')}
+            aria-label="Send gift"
+            title="Gift"
+          >
+            <Gift size={19} strokeWidth={1.75} />
+          </button>
+          <button
+            type="button"
+            className="ht-toolbar-icon-btn"
+            onClick={() =>
+              latestPartnerTextMessage
+                ? handleSpeak(latestPartnerTextMessage.body)
+                : onNotify('Tap 文A next to a partner message to listen!')
+            }
+            aria-label="Translate or listen"
+            title="Translate / Listen"
+          >
+            <span style={{ fontSize: 15, fontWeight: 700, letterSpacing: '-0.03em' }}>文A</span>
+          </button>
+          <button
+            type="button"
+            className="ht-toolbar-icon-btn"
+            onClick={handleOpenCorrectionForLatest}
+            aria-label="Suggest correction"
+            title="Correction"
+          >
+            <MessageSquarePlus size={19} strokeWidth={1.75} />
+          </button>
+        </div>
       </form>
     </div>
   );

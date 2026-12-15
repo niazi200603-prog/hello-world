@@ -392,9 +392,10 @@ export default function DashboardClient() {
   };
 
   const filteredRooms = liveRooms.filter((r) => r.type === voiceLiveSubTab);
+  const isThreadOpen = activeTab === 'talks' && activeConvId !== null;
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell${isThreadOpen ? ' ht-chat-open' : ''}`}>
       <header className="ht-topbar">
         <div className="ht-topbar-row">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
