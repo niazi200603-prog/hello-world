@@ -31,6 +31,7 @@ import type {
   ConversationPreview,
   InterestRow,
   MomentRow,
+  NotificationRow,
   PartnerProfile,
   PartnerRequestRow,
   ProfileRow,
@@ -46,6 +47,14 @@ import FeedTab from './components/FeedTab';
 import LearnTab from './components/LearnTab';
 import ProfileAndSettingsTab from './components/ProfileAndSettingsTab';
 import VoiceLiveTab from '../../components/VoiceLiveTab';
+import {
+  fetchNotifications,
+  markAllNotificationsRead as markAllNotificationsReadDb,
+  markNotificationRead,
+  normalizeNotification,
+  notificationAlertText,
+  showBrowserNotification,
+} from '../../lib/notifications';
 
 type BottomTabKey = 'talks' | 'connect' | 'moments' | 'voicelive' | 'me';
 
@@ -80,6 +89,8 @@ export default function DashboardClient() {
   const [conversations, setConversations] = useState<ConversationPreview[]>([]);
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
   const [moments, setMoments] = useState<MomentRow[]>([]);
+  const [notifications, setNotifications] = useState<NotificationRow[]>([]);
+  const [followingIds, setFollowingIds] = useState<string[]>([]);
   const [vocabulary, setVocabulary] = useState<VocabRow[]>([]);
   const [reports, setReports] = useState<ReportRow[]>([]);
 
@@ -113,7 +124,7 @@ export default function DashboardClient() {
     const { data: profData, error: profErr } = await supabase
       .from('profiles')
       .select(
-        'id, username, display_name, bio, country_code, birth_date, birthday, show_age, gender, city, headline, avatar_url, photo_url, profile_photo_url, visibility, membership, is_admin'
+        'id, username, display_name, bio, country_code, birth_date, birthday, show_age, gender, city, headline, avatar_url, photo_url, profile_photo_url, native_language, target_language, learning_language, visibility, membership, is_admin'
       )
       .eq('id', user.id)
       .single();
@@ -178,11 +189,11 @@ export default function DashboardClient() {
       supabase
         .from('moments')
         .select(
-          'id, author_id, language_code, body, visibility, created_at, profiles(display_name, username, country_code), moment_likes(user_id), comments(id, body, is_correction, created_at, profiles(display_name, username))'
+          'id, author_id, language_code, body, visibility, created_at, poll_question, poll_options, image_url, profiles(display_name, username, country_code, avatar_url, native_language, target_language), moment_likes(user_id), moment_poll_votes(user_id, option_index), comments(id, body, is_correction, created_at, profiles(display_name, username))'
         )
         .is('deleted_at', null)
         .order('created_at', { ascending: false })
-        .limit(20),
+        .limit(30),
       supabase
         .from('saved_vocabulary')
         .select('id, language_code, term, translation, example_sentence, mastery_level, created_at')
@@ -236,7 +247,27 @@ export default function DashboardClient() {
     }
     if (momentsRes.data) {
       setMoments(momentsRes.data as unknown as MomentRow[]);
+    } else {
+      // Pre-0004 schema: core moments only (no poll/image/votes columns yet).
+      const coreRes = await supabase
+        .from('moments')
+        .select(
+          'id, author_id, language_code, body, visibility, created_at, profiles(display_name, username, country_code), moment_likes(user_id), comments(id, body, is_correction, created_at, profiles(display_name, username))'
+        )
+        .is('deleted_at', null)
+        .order('created_at', { ascending: false })
+        .limit(30);
+      if (coreRes.data) setMoments(coreRes.data as unknown as MomentRow[]);
     }
+    // Follows + notifications (real data; DB triggers own creation post-0004).
+    void supabase
+      .from('follows')
+      .select('followed_id')
+      .eq('follower_id', user.id)
+      .then(({ data }) => {
+        if (data) setFollowingIds(data.map((r: { followed_id: string }) => r.followed_id));
+      });
+    void fetchNotifications(user.id).then(setNotifications);
     if (vocabRes.data) {
       setVocabulary(vocabRes.data as VocabRow[]);
     }
@@ -361,6 +392,86 @@ export default function DashboardClient() {
       .update({ updated_at: new Date().toISOString() })
       .eq('id', profile.id);
   }, [profile?.id]);
+
+  // Live notifications: prepend + toast, browser-notify for message/call.
+  useEffect(() => {
+    if (!supabase || !profile?.id) return;
+    const client = supabase;
+    const myId = profile.id;
+    const channel = client
+      .channel(`notifications:${myId}`)
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'notifications', filter: `user_id=eq.${myId}` },
+        ({ new: row }) => {
+          const n = normalizeNotification(row as unknown as Parameters<typeof normalizeNotification>[0], myId);
+          setNotifications((prev) => (prev.some((x) => x.id === n.id) ? prev : [n, ...prev]));
+          notify(notificationAlertText(n));
+          if (n.type === 'message' || n.type === 'call') showBrowserNotification('Hello World', notificationAlertText(n));
+        }
+      )
+      .subscribe();
+    return () => {
+      void client.removeChannel(channel);
+    };
+  }, [profile?.id, notify]);
+
+  const unreadCount = notifications.filter((n) => !n.is_read).length;
+
+  const handleMarkAllRead = useCallback(() => {
+    if (!profile?.id) return;
+    setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+    void markAllNotificationsReadDb(profile.id);
+  }, [profile?.id]);
+
+  const handleOpenNotification = useCallback(
+    (n: NotificationRow) => {
+      if (profile?.id) void markNotificationRead(n.id, profile.id);
+      setNotifications((prev) => prev.map((x) => (x.id === n.id ? { ...x, is_read: true } : x)));
+      const ref = n.reference_id;
+      switch (String(n.type)) {
+        case 'voice_room':
+          if (ref) router.push(`/rooms/${ref}`);
+          else setActiveTab('voicelive');
+          break;
+        case 'live_stream':
+          if (ref) router.push(`/live/${ref}`);
+          else setActiveTab('voicelive');
+          break;
+        case 'message':
+        case 'call':
+          setActiveTab('talks');
+          break;
+        case 'follow':
+          if (ref) router.push(`/profile/${ref}`);
+          break;
+        default:
+          setActiveTab('moments');
+          if (ref) {
+            setTimeout(() => document.getElementById(`moment-${ref}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 350);
+          }
+      }
+    },
+    [profile?.id, router]
+  );
+
+  const handleToggleFollow = useCallback(
+    async (authorId: string, following: boolean) => {
+      if (!supabase || !profile?.id || authorId === profile.id) return;
+      setFollowingIds((prev) => (following ? prev.filter((id) => id !== authorId) : Array.from(new Set([...prev, authorId]))));
+      try {
+        if (following) {
+          await supabase.from('follows').delete().eq('follower_id', profile.id).eq('followed_id', authorId);
+        } else {
+          // DB trigger (0004) notifies the followed user — no client insert.
+          await supabase.from('follows').insert({ follower_id: profile.id, followed_id: authorId });
+        }
+      } catch {
+        setFollowingIds((prev) => (following ? Array.from(new Set([...prev, authorId])) : prev.filter((id) => id !== authorId)));
+      }
+    },
+    [profile?.id]
+  );
 
   async function handleOpenChatWithUser(partnerId: string) {
     if (!supabase) return;
@@ -499,44 +610,6 @@ export default function DashboardClient() {
           </div>
         </div>
 
-        <div className="ht-subnav-strip">
-          <button
-            className={`ht-subnav-item ${activeTab === 'connect' ? 'active' : ''}`}
-            onClick={() => setActiveTab('connect')}
-          >
-            All Partners
-          </button>
-          <button
-            className={`ht-subnav-item ${activeTab === 'voicelive' && voiceLiveSubTab === 'voice' ? 'active' : ''}`}
-            onClick={() => {
-              setActiveTab('voicelive');
-              setVoiceLiveSubTab('voice');
-            }}
-          >
-            Voice Rooms
-          </button>
-          <button
-            className={`ht-subnav-item ${activeTab === 'voicelive' && voiceLiveSubTab === 'stream' ? 'active' : ''}`}
-            onClick={() => {
-              setActiveTab('voicelive');
-              setVoiceLiveSubTab('stream');
-            }}
-          >
-            Live Streams
-          </button>
-          <button
-            className={`ht-subnav-item ${activeTab === 'me' && meSubTab === 'vocab' ? 'active' : ''}`}
-            onClick={() => {
-              setActiveTab('me');
-              setMeSubTab('vocab');
-            }}
-          >
-            Vocabulary ({vocabulary.length})
-          </button>
-          <button className="ht-subnav-item" onClick={() => setActiveTab('moments')}>
-            Corrections
-          </button>
-        </div>
       </header>
 
       <div className="app-layout">
@@ -756,8 +829,14 @@ export default function DashboardClient() {
             <FeedTab
               currentUser={profile}
               moments={moments}
+              notifications={notifications}
+              unreadCount={unreadCount}
+              followingIds={followingIds}
               onRefresh={loadWorkspaceData}
               onNotify={notify}
+              onMarkAllRead={handleMarkAllRead}
+              onOpenNotification={handleOpenNotification}
+              onToggleFollow={handleToggleFollow}
             />
           )}
 
@@ -851,6 +930,7 @@ export default function DashboardClient() {
         >
           <Orbit size={21} />
           <span>Moments</span>
+          {unreadCount > 0 && <span className="ht-bottom-dot" />}
         </button>
 
         <button

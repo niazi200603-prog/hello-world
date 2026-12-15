@@ -10,6 +10,12 @@ export interface VoiceRoomRow {
   language_code: string | null;
   topic: string | null;
   is_live: boolean;
+  /** Mirrors `is_live` (migration 0004); either field may be filtered on. */
+  status?: string | null;
+  /** Stage state (migration 0004): who is on stage / has a hand up / is muted. */
+  stage_user_ids?: string[] | null;
+  raised_hand_ids?: string[] | null;
+  muted_user_ids?: string[] | null;
   listener_count?: number | null;
   created_at?: string | null;
   host?: {
@@ -46,7 +52,15 @@ export interface LiveStreamRow {
   title: string;
   language_code: string | null;
   category: string | null;
+  /** Create-modal topic (migration 0004); falls back to `category`. */
+  topic?: string | null;
   is_live: boolean;
+  /** Mirrors `is_live` (migration 0004). */
+  status?: string | null;
+  /** Stage state (migration 0004). */
+  stage_user_ids?: string[] | null;
+  raised_hand_ids?: string[] | null;
+  muted_user_ids?: string[] | null;
   viewer_count?: number | null;
   created_at?: string | null;
   host?: {
@@ -91,7 +105,11 @@ export function languageMatchesFilter(languageLabel: string | null | undefined, 
 export const LIVE_CARD_TINTS = ['bg-[#132A2E]', 'bg-[#2A152C]', 'bg-[#182038]'] as const;
 
 
-/** Local demo seed used only when the Supabase tables are still migrating. */
+/**
+ * Local demo seed for the standalone demo routes (`/rooms/demo-…`, `/live/demo-…`).
+ * List fetches NEVER fall back to these — empty DB means a clean real-only
+ * empty state ("No voice room is live right now" / "No live stream is active right now").
+ */
 export const FALLBACK_VOICE_ROOMS: VoiceRoomRow[] = [
   {
     id: 'demo-voice-1',
@@ -190,17 +208,21 @@ export function hostAvatarUrl(host: VoiceRoomRow['host'] | LiveStreamRow['host']
 /* ------------------------------------------------------------------ */
 
 const ROOM_SELECT =
-  'id, host_id, title, language_code, topic, is_live, listener_count, created_at, host:profiles!voice_rooms_host_id_fkey(id, display_name, username, country_code, avatar_url), participants:voice_room_participants(user_id, seat_index, is_speaker, is_muted, profiles(display_name, username, country_code, avatar_url))';
+  'id, host_id, title, language_code, topic, is_live, status, stage_user_ids, raised_hand_ids, muted_user_ids, listener_count, created_at, host:profiles!voice_rooms_host_id_fkey(id, display_name, username, country_code, avatar_url), participants:voice_room_participants(user_id, seat_index, is_speaker, is_muted, profiles(display_name, username, country_code, avatar_url))';
+const ROOM_SELECT_STAGE =
+  'id, host_id, title, language_code, topic, is_live, status, stage_user_ids, raised_hand_ids, muted_user_ids, listener_count, created_at, host:profiles!voice_rooms_host_id_fkey(id, display_name, username, country_code, avatar_url)';
 const ROOM_SELECT_CORE =
   'id, host_id, title, language_code, topic, is_live, created_at, host:profiles!voice_rooms_host_id_fkey(display_name, username, country_code)';
 
 const STREAM_SELECT =
-  'id, host_id, title, language_code, category, is_live, viewer_count, created_at, host:profiles!live_streams_host_id_fkey(id, display_name, username, country_code, avatar_url)';
+  'id, host_id, title, language_code, category, topic, is_live, status, stage_user_ids, raised_hand_ids, muted_user_ids, viewer_count, created_at, host:profiles!live_streams_host_id_fkey(id, display_name, username, country_code, avatar_url)';
+const STREAM_SELECT_STAGE =
+  'id, host_id, title, language_code, category, topic, is_live, status, stage_user_ids, raised_hand_ids, muted_user_ids, viewer_count, created_at, host:profiles!live_streams_host_id_fkey(id, display_name, username, country_code, avatar_url)';
 const STREAM_SELECT_CORE =
   'id, host_id, title, language_code, category, is_live, viewer_count, created_at, host:profiles!live_streams_host_id_fkey(display_name, username, country_code)';
 
-export async function fetchVoiceRooms(): Promise<{ rooms: VoiceRoomRow[]; usingFallback: boolean }> {
-  if (!supabase) return { rooms: FALLBACK_VOICE_ROOMS, usingFallback: true };
+export async function fetchVoiceRooms(): Promise<VoiceRoomRow[]> {
+  if (!supabase) return [];
   try {
     const extended = await supabase
       .from('voice_rooms')
@@ -209,8 +231,16 @@ export async function fetchVoiceRooms(): Promise<{ rooms: VoiceRoomRow[]; usingF
       .order('created_at', { ascending: false })
       .limit(50);
     if (!extended.error && extended.data) {
-      const rooms = extended.data as unknown as VoiceRoomRow[];
-      return { rooms: rooms.length ? rooms : FALLBACK_VOICE_ROOMS, usingFallback: rooms.length === 0 };
+      return extended.data as unknown as VoiceRoomRow[];
+    }
+    const stage = await supabase
+      .from('voice_rooms')
+      .select(ROOM_SELECT_STAGE)
+      .eq('is_live', true)
+      .order('created_at', { ascending: false })
+      .limit(50);
+    if (!stage.error && stage.data) {
+      return stage.data as unknown as VoiceRoomRow[];
     }
     const core = await supabase
       .from('voice_rooms')
@@ -218,18 +248,15 @@ export async function fetchVoiceRooms(): Promise<{ rooms: VoiceRoomRow[]; usingF
       .eq('is_live', true)
       .order('created_at', { ascending: false })
       .limit(50);
-    if (!core.error && core.data) {
-      const rooms = core.data as unknown as VoiceRoomRow[];
-      return { rooms: rooms.length ? rooms : FALLBACK_VOICE_ROOMS, usingFallback: rooms.length === 0 };
-    }
+    if (core.data) return core.data as unknown as VoiceRoomRow[];
   } catch {
-    // Tables still migrating — fall through to the demo seed.
+    // Real-only: never serve fake demo rooms from the list.
   }
-  return { rooms: FALLBACK_VOICE_ROOMS, usingFallback: true };
+  return [];
 }
 
-export async function fetchLiveStreams(): Promise<{ streams: LiveStreamRow[]; usingFallback: boolean }> {
-  if (!supabase) return { streams: FALLBACK_LIVE_STREAMS, usingFallback: true };
+export async function fetchLiveStreams(): Promise<LiveStreamRow[]> {
+  if (!supabase) return [];
   try {
     const extended = await supabase
       .from('live_streams')
@@ -238,8 +265,16 @@ export async function fetchLiveStreams(): Promise<{ streams: LiveStreamRow[]; us
       .order('created_at', { ascending: false })
       .limit(50);
     if (!extended.error && extended.data) {
-      const streams = extended.data as unknown as LiveStreamRow[];
-      return { streams: streams.length ? streams : FALLBACK_LIVE_STREAMS, usingFallback: streams.length === 0 };
+      return extended.data as unknown as LiveStreamRow[];
+    }
+    const stage = await supabase
+      .from('live_streams')
+      .select(STREAM_SELECT_STAGE)
+      .eq('is_live', true)
+      .order('created_at', { ascending: false })
+      .limit(50);
+    if (!stage.error && stage.data) {
+      return stage.data as unknown as LiveStreamRow[];
     }
     const core = await supabase
       .from('live_streams')
@@ -247,14 +282,11 @@ export async function fetchLiveStreams(): Promise<{ streams: LiveStreamRow[]; us
       .eq('is_live', true)
       .order('created_at', { ascending: false })
       .limit(50);
-    if (!core.error && core.data) {
-      const streams = core.data as unknown as LiveStreamRow[];
-      return { streams: streams.length ? streams : FALLBACK_LIVE_STREAMS, usingFallback: streams.length === 0 };
-    }
+    if (core.data) return core.data as unknown as LiveStreamRow[];
   } catch {
-    // Tables still migrating — fall through to the demo seed.
+    // Real-only: never serve fake demo streams from the list.
   }
-  return { streams: FALLBACK_LIVE_STREAMS, usingFallback: true };
+  return [];
 }
 
 export async function fetchVoiceRoomById(id: string): Promise<VoiceRoomRow | null> {
@@ -264,6 +296,8 @@ export async function fetchVoiceRoomById(id: string): Promise<VoiceRoomRow | nul
   try {
     const { data, error } = await supabase.from('voice_rooms').select(ROOM_SELECT).eq('id', id).maybeSingle();
     if (error || !data) {
+      const stage = await supabase.from('voice_rooms').select(ROOM_SELECT_STAGE).eq('id', id).maybeSingle();
+      if (!stage.error && stage.data) return stage.data as unknown as VoiceRoomRow;
       const core = await supabase.from('voice_rooms').select(ROOM_SELECT_CORE).eq('id', id).maybeSingle();
       if (core.error || !core.data) return null;
       return core.data as unknown as VoiceRoomRow;
@@ -281,6 +315,8 @@ export async function fetchLiveStreamById(id: string): Promise<LiveStreamRow | n
   try {
     const { data, error } = await supabase.from('live_streams').select(STREAM_SELECT).eq('id', id).maybeSingle();
     if (error || !data) {
+      const stage = await supabase.from('live_streams').select(STREAM_SELECT_STAGE).eq('id', id).maybeSingle();
+      if (!stage.error && stage.data) return stage.data as unknown as LiveStreamRow;
       const core = await supabase.from('live_streams').select(STREAM_SELECT_CORE).eq('id', id).maybeSingle();
       if (core.error || !core.data) return null;
       return core.data as unknown as LiveStreamRow;

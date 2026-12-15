@@ -4,9 +4,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AudioLines, Eye, Headphones, Mic, Plus, Video, X } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { notifyFollowersOfLive } from '../lib/notifications';
 import { getCountryInfo } from '../lib/helpers';
 import {
-  FALLBACK_LIVE_STREAMS,
   LIVE_CARD_TINTS,
   VOICE_LANGUAGES,
   fetchLiveStreams,
@@ -185,8 +185,7 @@ export default function VoiceLiveTab({ currentUserId, currentUserName, initialMo
   const [mode, setMode] = useState<VoiceLiveMode>(initialMode ?? 'voice');
   const [langFilter, setLangFilter] = useState<string>('All');
   const [rooms, setRooms] = useState<VoiceRoomRow[]>([]);
-  const [streams, setStreams] = useState<LiveStreamRow[]>(FALLBACK_LIVE_STREAMS);
-  const [usingFallback, setUsingFallback] = useState(false);
+  const [streams, setStreams] = useState<LiveStreamRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -198,9 +197,8 @@ export default function VoiceLiveTab({ currentUserId, currentUserName, initialMo
   const load = useCallback(async () => {
     setLoading(true);
     const [roomRes, streamRes] = await Promise.all([fetchVoiceRooms(), fetchLiveStreams()]);
-    setRooms(roomRes.rooms);
-    setStreams(streamRes.streams);
-    setUsingFallback(Boolean(roomRes.usingFallback || streamRes.usingFallback));
+    setRooms(roomRes);
+    setStreams(streamRes);
     setLoading(false);
   }, []);
 
@@ -242,25 +240,70 @@ export default function VoiceLiveTab({ currentUserId, currentUserName, initialMo
     try {
       if (!supabase) throw new Error('unavailable');
       if (mode === 'voice') {
-        const { data, error } = await supabase
+        // Extended insert (0004: `status` mirrors `is_live`, host starts on
+        // stage). Falls back to the pre-0004 core columns; the client fan-out
+        // runs ONLY when the core insert succeeded, so post-0004 users never
+        // get double follower notifications from the DB trigger + client.
+        const extended = await supabase
           .from('voice_rooms')
-          .insert({ host_id: currentUserId, title, language_code: createLang, topic: createTopic, is_live: true })
+          .insert({
+            host_id: currentUserId,
+            title,
+            language_code: createLang,
+            topic: createTopic,
+            is_live: true,
+            status: 'live',
+            stage_user_ids: [currentUserId],
+          })
           .select('id')
           .single();
-        if (error) throw error;
+        let newId: string;
+        if (!extended.error && extended.data) {
+          newId = (extended.data as { id: string }).id;
+        } else {
+          const core = await supabase
+            .from('voice_rooms')
+            .insert({ host_id: currentUserId, title, language_code: createLang, topic: createTopic, is_live: true })
+            .select('id')
+            .single();
+          if (core.error || !core.data) throw core.error ?? new Error('create failed');
+          newId = (core.data as { id: string }).id;
+          void notifyFollowersOfLive(currentUserId, currentUserName || 'Someone you follow', 'voice_room', newId, title);
+        }
         setShowCreate(false);
         onNotify('Voice room is live!');
-        router.push(`/rooms/${(data as { id: string }).id}`);
+        router.push(`/rooms/${newId}`);
       } else {
-        const { data, error } = await supabase
+        const extended = await supabase
           .from('live_streams')
-          .insert({ host_id: currentUserId, title, language_code: createLang, category: createCategory, is_live: true })
+          .insert({
+            host_id: currentUserId,
+            title,
+            language_code: createLang,
+            category: createCategory,
+            topic: createCategory,
+            is_live: true,
+            status: 'live',
+            stage_user_ids: [currentUserId],
+          })
           .select('id')
           .single();
-        if (error) throw error;
+        let newId: string;
+        if (!extended.error && extended.data) {
+          newId = (extended.data as { id: string }).id;
+        } else {
+          const core = await supabase
+            .from('live_streams')
+            .insert({ host_id: currentUserId, title, language_code: createLang, category: createCategory, is_live: true })
+            .select('id')
+            .single();
+          if (core.error || !core.data) throw core.error ?? new Error('create failed');
+          newId = (core.data as { id: string }).id;
+          void notifyFollowersOfLive(currentUserId, currentUserName || 'Someone you follow', 'live_stream', newId, title);
+        }
         setShowCreate(false);
         onNotify('You are live!');
-        router.push(`/live/${(data as { id: string }).id}`);
+        router.push(`/live/${newId}`);
       }
     } catch {
       // Tables still migrating (or offline): open a local stage instead of failing.
@@ -328,20 +371,14 @@ export default function VoiceLiveTab({ currentUserId, currentUserName, initialMo
         ))}
       </div>
 
-      {usingFallback ? (
-        <p className="mx-4 mt-3 rounded-2xl bg-[#1A1A22] px-3.5 py-2.5 text-xs font-medium text-zinc-400">
-          Preview rooms are shown while the live tables finish setting up. Create your own room to go live for real.
-        </p>
-      ) : null}
-
       <div className="px-4 pt-3">
         {loading ? (
           <p className="py-10 text-center text-sm text-zinc-500">Loading…</p>
         ) : mode === 'voice' ? (
           filteredRooms.length === 0 ? (
             <div className="rounded-3xl bg-[#1A1A22] px-4 py-10 text-center">
-              <p className="text-sm font-semibold text-white">No voice rooms here yet</p>
-              <p className="mt-1 text-xs text-zinc-400">Tap the mic button below to start the first one.</p>
+              <p className="text-sm font-semibold text-white">No voice room is live right now</p>
+              <p className="mt-1 text-xs text-zinc-400">Tap 🎙️ below to start the first one.</p>
             </div>
           ) : (
             <div className="flex flex-col gap-3">
@@ -352,8 +389,8 @@ export default function VoiceLiveTab({ currentUserId, currentUserName, initialMo
           )
         ) : filteredStreams.length === 0 ? (
           <div className="rounded-3xl bg-[#1A1A22] px-4 py-10 text-center">
-            <p className="text-sm font-semibold text-white">No one is live right now</p>
-            <p className="mt-1 text-xs text-zinc-400">Tap the camera button below to go live.</p>
+            <p className="text-sm font-semibold text-white">No live stream is active right now</p>
+            <p className="mt-1 text-xs text-zinc-400">Tap 📹 below to go live.</p>
           </div>
         ) : (
           <div className="grid grid-cols-2 gap-3">
@@ -370,7 +407,7 @@ export default function VoiceLiveTab({ currentUserId, currentUserName, initialMo
         aria-label={mode === 'voice' ? 'Create voice room' : 'Go live'}
         className="fixed bottom-24 right-4 z-40 inline-flex h-14 w-14 items-center justify-center rounded-full bg-[#6C5CE7] text-white shadow-xl shadow-indigo-950/50 transition hover:bg-[#5B46F6] active:scale-95"
       >
-        {mode === 'voice' ? <Mic size={24} /> : <Video size={24} />}
+        {mode === 'voice' ? <span className="text-2xl leading-none" aria-hidden="true">🎙️</span> : <span className="text-2xl leading-none" aria-hidden="true">📹</span>}
       </button>
 
 

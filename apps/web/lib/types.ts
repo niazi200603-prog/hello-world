@@ -20,6 +20,10 @@ export interface ProfileRow {
   avatar_url?: string | null;
   photo_url?: string | null;
   profile_photo_url?: string | null;
+  /** Canonical language columns (migration 0002); present on most rows. */
+  native_language?: string | null;
+  target_language?: string | null;
+  learning_language?: string | null;
 }
 
 export interface UserLanguageRow {
@@ -104,20 +108,57 @@ export interface MomentRow {
   created_at: string;
   is_pinned?: boolean;
   image_url?: string | null;
+  /** Poll moment (migration 0004): question + 2–4 option labels (`jsonb` column). */
+  poll_question?: string | null;
+  poll_options?: unknown;
   profiles?: {
     id?: string;
     display_name: string;
     username: string;
     country_code: string | null;
+    avatar_url?: string | null;
+    native_language?: string | null;
+    target_language?: string | null;
   } | null;
   moment_likes?: { user_id: string }[];
+  /** Live poll votes (migration 0004) — percentages derive from these rows. */
+  moment_poll_votes?: { user_id: string; option_index: number }[];
   comments?: {
     id: string;
+    author_id?: string;
     body: string;
     is_correction: boolean;
     created_at: string;
     profiles?: { display_name: string; username: string } | null;
   }[];
+}
+
+export type NotificationType =
+  | 'like'
+  | 'comment'
+  | 'follow'
+  | 'voice_room'
+  | 'live_stream'
+  | 'message'
+  | 'call';
+
+export interface NotificationRow {
+  id: string;
+  user_id: string;
+  actor_id: string | null;
+  type: NotificationType | string;
+  reference_id: string | null;
+  title: string;
+  body: string;
+  is_read: boolean;
+  created_at: string;
+  actor?: {
+    id?: string;
+    display_name: string;
+    username?: string | null;
+    country_code?: string | null;
+    avatar_url?: string | null;
+  } | null;
 }
 
 export interface VocabRow {

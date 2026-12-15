@@ -75,8 +75,16 @@ export default function VoiceRoomClient({
   const [chatMessages, setChatMessages] = useState<RoomChatMessage[]>([]);
   const [chatDraft, setChatDraft] = useState('');
   const [speakingIds, setSpeakingIds] = useState<string[]>([]);
+  // DB-synced stage state (0004 columns), mirrored to presence below.
+  const [stageIds, setStageIds] = useState<string[]>([]);
+  const [raisedIds, setRaisedIds] = useState<string[]>([]);
+  const [dbMutedIds, setDbMutedIds] = useState<string[]>([]);
+  const stageIdsRef = useRef<string[]>([]);
+  const raisedIdsRef = useRef<string[]>([]);
+  const dbMutedIdsRef = useRef<string[]>([]);
 
   const channelRef = useRef<RealtimeChannel | null>(null);
+  const stageChannelRef = useRef<RealtimeChannel | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
   const peersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
   const remoteAudioRef = useRef<HTMLDivElement | null>(null);
@@ -91,8 +99,15 @@ export default function VoiceRoomClient({
     presenceUsers.forEach((u) => {
       if (u.is_speaker && u.seat_index !== null) seats.set(u.seat_index, u);
     });
+    // Stage users are also honored (DB row) even when presence lags.
+    (room?.stage_user_ids || []).forEach((uid) => {
+      if (![...seats.values()].some((u) => u.user_id === uid)) {
+        const pu = presenceUsers.find((u) => u.user_id === uid);
+        if (pu) seats.set(seats.size, { ...pu, is_speaker: true, seat_index: seats.size });
+      }
+    });
     return seats;
-  }, [presenceUsers]);
+  }, [presenceUsers, room]);
 
   const isHost = useMemo(
     () => Boolean(room?.host_id && userId && room.host_id === userId),
@@ -259,6 +274,35 @@ export default function VoiceRoomClient({
     [userId, createPeer]
   );
 
+  // Push current stage arrays to the DB row (guard trigger enforces: host
+  // may change anything; participants only their own id, pre-0004 fails soft).
+  const saveStage = useCallback(
+    async (patch: { stage_user_ids?: string[]; raised_hand_ids?: string[]; muted_user_ids?: string[] }) => {
+      if (!supabase || isDemo) return;
+      const { error } = await supabase.from('voice_rooms').update(patch).eq('id', roomId);
+      if (!error) return;
+      // Pre-0004 (42703) or guard-trigger rejection: keep the local mirror so
+      // the room still behaves; on success the Realtime row event syncs all.
+      if (patch.stage_user_ids) { stageIdsRef.current = patch.stage_user_ids; setStageIds(patch.stage_user_ids); }
+      if (patch.raised_hand_ids) { raisedIdsRef.current = patch.raised_hand_ids; setRaisedIds(patch.raised_hand_ids); }
+      if (patch.muted_user_ids) { dbMutedIdsRef.current = patch.muted_user_ids; setDbMutedIds(patch.muted_user_ids); }
+    },
+    [roomId, isDemo]
+  );
+
+  const applyStageRow = useCallback(
+    (row: { stage_user_ids?: unknown; raised_hand_ids?: unknown; muted_user_ids?: unknown }) => {
+      const arr = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : null);
+      const s = arr(row.stage_user_ids);
+      const r = arr(row.raised_hand_ids);
+      const m = arr(row.muted_user_ids);
+      if (s) { stageIdsRef.current = s; setStageIds(s); }
+      if (r) { raisedIdsRef.current = r; setRaisedIds(r); }
+      if (m) { dbMutedIdsRef.current = m; setDbMutedIds(m); }
+    },
+    []
+  );
+
   // Load room + set up presence/WebRTC mesh.
   useEffect(() => {
     let cancelled = false;
@@ -280,6 +324,7 @@ export default function VoiceRoomClient({
       const user = authData.user;
       setUserId(user?.id || null);
       setRoom(roomRes);
+      if (roomRes) applyStageRow(roomRes);
 
       if (user) {
         const { data: profile } = await client
@@ -369,6 +414,18 @@ export default function VoiceRoomClient({
           }
         });
 
+      // DB stage sync: host ✓-approvals, mutes and hand-raises land here.
+      if (!isDemo) {
+        const stageChannel = client
+          .channel(`voice-room-stage:${roomId}`)
+          .on(
+            'postgres_changes',
+            { event: 'UPDATE', schema: 'public', table: 'voice_rooms', filter: `id=eq.${roomId}` },
+            ({ new: row }) => applyStageRow(row as unknown as { stage_user_ids?: unknown; raised_hand_ids?: unknown; muted_user_ids?: unknown })
+          )
+          .subscribe();
+        stageChannelRef.current = stageChannel;
+      }
       // Keep a ref to the fetched display name for the initial track.
       // eslint-disable-next-line react-hooks/exhaustive-deps
     };
@@ -381,12 +438,16 @@ export default function VoiceRoomClient({
         void client.removeChannel(channelRef.current);
         channelRef.current = null;
       }
+      if (stageChannelRef.current) {
+        void client.removeChannel(stageChannelRef.current);
+        stageChannelRef.current = null;
+      }
       peersRef.current.forEach((_pc, peerId) => cleanupPeer(peerId));
       localStreamRef.current?.getTracks().forEach((t) => t.stop());
       localStreamRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [roomId, isDemo, createPeer, cleanupPeer, handleSignal]);
+  }, [roomId, isDemo, createPeer, cleanupPeer, handleSignal, applyStageRow]);
 
   // --- Stage actions -------------------------------------------------------
 
@@ -415,7 +476,57 @@ export default function VoiceRoomClient({
     setMySeat(seatIndex);
     setHandRaised(false);
     await broadcastPresence({ is_speaker: true, seat_index: seatIndex, is_muted: true });
+    if (userId) {
+      const nextStage = Array.from(new Set([...stageIdsRef.current, userId]));
+      const nextRaised = raisedIdsRef.current.filter((id) => id !== userId);
+      const nextMuted = Array.from(new Set([...dbMutedIdsRef.current, userId]));
+      await saveStage({ stage_user_ids: nextStage, raised_hand_ids: nextRaised, muted_user_ids: nextMuted });
+    }
     setTimeout(() => void syncPeersWithSpeakers(), 350);
+  };
+
+  // Host moderation: ✓ approve a raised hand onto the stage, ✕ remove from
+  // stage, and force-mute/unmute a speaker. Writes go through the guard
+  // trigger; presence/WebRTC tiles already react to the synced row.
+  const approveSpeaker = async (targetId: string) => {
+    if (!isHost || !targetId) return;
+    await saveStage({
+      stage_user_ids: Array.from(new Set([...stageIdsRef.current, targetId])),
+      raised_hand_ids: raisedIdsRef.current.filter((id) => id !== targetId),
+      muted_user_ids: dbMutedIdsRef.current.filter((id) => id !== targetId),
+    });
+    if (channelRef.current) {
+      await channelRef.current.send({
+        type: 'broadcast',
+        event: 'chat',
+        payload: {
+          id: `approve-${targetId}-${Date.now()}`,
+          user_id: targetId,
+          display_name: 'Host',
+          body: 'You are on stage 🎙️',
+          created_at: new Date().toISOString(),
+        } satisfies RoomChatMessage,
+      });
+    }
+  };
+
+  const removeFromStage = async (targetId: string) => {
+    if (!isHost || !targetId) return;
+    await saveStage({
+      stage_user_ids: stageIdsRef.current.filter((id) => id !== targetId),
+      muted_user_ids: Array.from(new Set([...dbMutedIdsRef.current, targetId])),
+    });
+    cleanupPeer(targetId);
+  };
+
+  const toggleDbMute = async (targetId: string) => {
+    if (!isHost || !targetId) return;
+    const muted = dbMutedIdsRef.current.includes(targetId);
+    await saveStage({
+      muted_user_ids: muted
+        ? dbMutedIdsRef.current.filter((id) => id !== targetId)
+        : Array.from(new Set([...dbMutedIdsRef.current, targetId])),
+    });
   };
 
   const leaveSeat = async () => {
@@ -423,6 +534,12 @@ export default function VoiceRoomClient({
     roleRef.current = 'listener';
     setMySeat(null);
     await broadcastPresence({ is_speaker: false, seat_index: null, is_muted: true });
+    if (userId) {
+      await saveStage({
+        stage_user_ids: stageIdsRef.current.filter((id) => id !== userId),
+        muted_user_ids: dbMutedIdsRef.current.filter((id) => id !== userId),
+      });
+    }
   };
 
   const toggleMute = async () => {
@@ -444,6 +561,12 @@ export default function VoiceRoomClient({
   const raiseHand = async () => {
     const next = !handRaised;
     setHandRaised(next);
+    if (userId) {
+      const nextRaised = next
+        ? Array.from(new Set([...raisedIdsRef.current, userId]))
+        : raisedIdsRef.current.filter((id) => id !== userId);
+      await saveStage({ raised_hand_ids: nextRaised });
+    }
     if (channelRef.current && userId) {
       await channelRef.current.send({
         type: 'broadcast',
@@ -580,6 +703,26 @@ export default function VoiceRoomClient({
                   <span className="text-[10px] font-medium text-zinc-500">
                     {occupant ? (isMe ? (isMuted ? 'You · muted' : 'You · speaking') : 'Speaker') : 'Tap to speak'}
                   </span>
+                  {occupant && isHost && !isMe ? (
+                    <span className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => void toggleDbMute(occupant.user_id)}
+                        aria-label={dbMutedIds.includes(occupant.user_id) ? 'Unmute speaker' : 'Mute speaker'}
+                        className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[#262630] text-[10px] font-bold text-zinc-200 transition hover:bg-[#32323e]"
+                      >
+                        {dbMutedIds.includes(occupant.user_id) ? '🔊' : '🔇'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void removeFromStage(occupant.user_id)}
+                        aria-label="Remove from stage"
+                        className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-rose-600/20 text-[10px] font-bold text-rose-300 transition hover:bg-rose-600/30"
+                      >
+                        ✕
+                      </button>
+                    </span>
+                  ) : null}
                 </div>
               );
             })}
@@ -601,6 +744,21 @@ export default function VoiceRoomClient({
                     size={44}
                   />
                   <span className="w-full truncate text-[11px] font-medium text-zinc-300">{u.display_name}</span>
+                  {raisedIds.includes(u.user_id) ? (
+                    <span className="inline-flex items-center gap-1">
+                      <span aria-label="Hand raised" title="Hand raised">✋</span>
+                      {isHost && u.user_id !== userId ? (
+                        <button
+                          type="button"
+                          onClick={() => void approveSpeaker(u.user_id)}
+                          aria-label={`Approve ${u.display_name} to speak`}
+                          className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500 text-[11px] font-extrabold text-white transition hover:bg-emerald-400"
+                        >
+                          ✓
+                        </button>
+                      ) : null}
+                    </span>
+                  ) : null}
                 </div>
               ))}
             </div>

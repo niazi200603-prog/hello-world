@@ -70,6 +70,14 @@ export default function LiveRoomClient({
   const [draft, setDraft] = useState('');
   const [viewers, setViewers] = useState<ViewerPresence[]>([]);
   const [isHost, setIsHost] = useState(false);
+  // DB-synced stage state (0004): viewer hand-raises + host mute approvals.
+  const [raisedIds, setRaisedIds] = useState<string[]>([]);
+  const [stageIds, setStageIds] = useState<string[]>([]);
+  const [dbMutedIds, setDbMutedIds] = useState<string[]>([]);
+  const raisedIdsRef = useRef<string[]>([]);
+  const stageIdsRef = useRef<string[]>([]);
+  const dbMutedIdsRef = useRef<string[]>([]);
+  const stageChannelRef = useRef<RealtimeChannel | null>(null);
   const [mediaReady, setMediaReady] = useState(false);
   const [mediaError, setMediaError] = useState('');
   const [micMuted, setMicMuted] = useState(false);
@@ -88,6 +96,28 @@ export default function LiveRoomClient({
   const profileNameRef = useRef('You');
   const userIdRef = useRef<string | null>(null);
   const isHostRef = useRef(false);
+
+  const applyStageRow = useCallback((row: { stage_user_ids?: unknown; raised_hand_ids?: unknown; muted_user_ids?: unknown }) => {
+    const arr = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : null);
+    const s = arr(row.stage_user_ids);
+    const r = arr(row.raised_hand_ids);
+    const m = arr(row.muted_user_ids);
+    if (s) { stageIdsRef.current = s; setStageIds(s); }
+    if (r) { raisedIdsRef.current = r; setRaisedIds(r); }
+    if (m) { dbMutedIdsRef.current = m; setDbMutedIds(m); }
+  }, []);
+
+  const saveStage = useCallback(
+    async (patch: { stage_user_ids?: string[]; raised_hand_ids?: string[]; muted_user_ids?: string[] }) => {
+      if (!supabase || isDemo) return;
+      const { error } = await supabase.from('live_streams').update(patch).eq('id', streamId);
+      if (!error) return;
+      if (patch.stage_user_ids) { stageIdsRef.current = patch.stage_user_ids; setStageIds(patch.stage_user_ids); }
+      if (patch.raised_hand_ids) { raisedIdsRef.current = patch.raised_hand_ids; setRaisedIds(patch.raised_hand_ids); }
+      if (patch.muted_user_ids) { dbMutedIdsRef.current = patch.muted_user_ids; setDbMutedIds(patch.muted_user_ids); }
+    },
+    [streamId, isDemo]
+  );
 
   const title = stream?.title || initialTitle || 'Live Stream';
   const langCode = stream?.language_code || initialLang || 'en';
@@ -252,6 +282,7 @@ export default function LiveRoomClient({
       setUserId(user?.id || null);
       userIdRef.current = user?.id || null;
       setStream(streamRes);
+      if (streamRes) applyStageRow(streamRes);
 
       const hostFlagValue = streamRes ? Boolean(streamRes.host_id && user && streamRes.host_id === user.id) : false;
       const amHost = hostFlagValue || (isDemo && Boolean(user) && /^live-\d+$/.test(streamId)) || (isDemo && Boolean(user) && streamId.startsWith('live-') && !streamId.startsWith('live-stream-'));
@@ -340,11 +371,27 @@ export default function LiveRoomClient({
 
     void init();
 
+    if (!isDemo) {
+      const stageChannel = client
+        .channel(`live-stream-stage:${streamId}`)
+        .on(
+          'postgres_changes',
+          { event: 'UPDATE', schema: 'public', table: 'live_streams', filter: `id=eq.${streamId}` },
+          ({ new: row }) => applyStageRow(row as unknown as { stage_user_ids?: unknown; raised_hand_ids?: unknown; muted_user_ids?: unknown })
+        )
+        .subscribe();
+      stageChannelRef.current = stageChannel;
+    }
+
     return () => {
       cancelled = true;
       if (channelRef.current) {
         void client.removeChannel(channelRef.current);
         channelRef.current = null;
+      }
+      if (stageChannelRef.current) {
+        void client.removeChannel(stageChannelRef.current);
+        stageChannelRef.current = null;
       }
       closePeer();
       localStreamRef.current?.getTracks().forEach((t) => t.stop());
@@ -411,6 +458,52 @@ export default function LiveRoomClient({
         .then(() => undefined);
     }
   };
+
+  const myRaised = Boolean(userId && raisedIds.includes(userId));
+  const myOnStage = Boolean(userId && stageIds.includes(userId));
+  const myDbMuted = Boolean(userId && dbMutedIds.includes(userId));
+
+  const toggleRaiseHand = async () => {
+    if (!userId || isHost) return;
+    const next = myRaised
+      ? raisedIdsRef.current.filter((id) => id !== userId)
+      : Array.from(new Set([...raisedIdsRef.current, userId]));
+    await saveStage({ raised_hand_ids: next });
+    void sendSignal('hand-raised', { user_id: userId, display_name: displayName, raised: !myRaised });
+  };
+
+  const approveViewer = async (targetId: string) => {
+    if (!isHostRef.current || !targetId) return;
+    await saveStage({
+      stage_user_ids: Array.from(new Set([...stageIdsRef.current, targetId])),
+      raised_hand_ids: raisedIdsRef.current.filter((id) => id !== targetId),
+      muted_user_ids: dbMutedIdsRef.current.filter((id) => id !== targetId),
+    });
+    void sendSignal('comment', {
+      id: `approve-${targetId}-${Date.now()}`,
+      user_id: targetId,
+      display_name: 'Host',
+      body: 'You are on stage 🎙️',
+      created_at: new Date().toISOString(),
+    });
+  };
+
+  const toggleViewerMute = async (targetId: string) => {
+    if (!isHostRef.current || !targetId) return;
+    const muted = dbMutedIdsRef.current.includes(targetId);
+    await saveStage({
+      muted_user_ids: muted
+        ? dbMutedIdsRef.current.filter((id) => id !== targetId)
+        : Array.from(new Set([...dbMutedIdsRef.current, targetId])),
+    });
+  };
+
+  // Host force-mute: if the host muted me on the row, silence my mic tracks.
+  useEffect(() => {
+    if (!myDbMuted) return;
+    localStreamRef.current?.getAudioTracks().forEach((t) => { t.enabled = false; });
+    setMicMuted(true);
+  }, [myDbMuted]);
 
   const leave = () => {
     localStreamRef.current?.getTracks().forEach((t) => t.stop());
@@ -545,8 +638,31 @@ export default function LiveRoomClient({
                     size={28}
                   />
                   <span className="max-w-24 truncate text-xs font-semibold text-zinc-200">{v.display_name}</span>
+                  {raisedIds.includes(v.user_id) ? <span aria-label="Hand raised" title="Hand raised">✋</span> : null}
                   {v.is_host ? (
                     <span className="rounded-full bg-rose-600 px-1.5 py-0.5 text-[9px] font-extrabold text-white">HOST</span>
+                  ) : null}
+                  {isHost && !v.is_host ? (
+                    <span className="inline-flex items-center gap-1">
+                      {raisedIds.includes(v.user_id) ? (
+                        <button
+                          type="button"
+                          onClick={() => void approveViewer(v.user_id)}
+                          aria-label={`Approve ${v.display_name} to speak`}
+                          className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-emerald-500 text-[10px] font-extrabold text-white"
+                        >
+                          ✓
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        onClick={() => void toggleViewerMute(v.user_id)}
+                        aria-label={dbMutedIds.includes(v.user_id) ? 'Unmute viewer' : 'Mute viewer'}
+                        className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#262630] text-[9px] font-bold text-zinc-200"
+                      >
+                        {dbMutedIds.includes(v.user_id) ? '🔊' : '🔇'}
+                      </button>
+                    </span>
                   ) : null}
                 </div>
               ))}
@@ -622,6 +738,20 @@ export default function LiveRoomClient({
             >
               <Heart size={20} className="fill-current" />
             </button>
+
+            {!isHost ? (
+              <button
+                type="button"
+                onClick={() => void toggleRaiseHand()}
+                aria-pressed={myRaised}
+                aria-label={myRaised ? 'Lower hand' : 'Raise hand to speak'}
+                className={`inline-flex h-12 items-center gap-1.5 rounded-full px-4 text-[13px] font-bold transition active:scale-95 ${
+                  myRaised ? 'bg-amber-400 text-black' : 'bg-[#262630] text-zinc-100 hover:bg-[#32323e]'
+                }`}
+              >
+                ✋ {myRaised ? (myOnStage ? 'On stage' : 'Hand raised') : 'Raise hand'}
+              </button>
+            ) : null}
 
             {isHost ? (
               <>
