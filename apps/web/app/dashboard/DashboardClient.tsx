@@ -66,6 +66,7 @@ export default function DashboardClient() {
   const [talkSearch, setTalkSearch] = useState('');
   const [voiceLiveSubTab, setVoiceLiveSubTab] = useState<'voice' | 'stream'>('voice');
   const [meSubTab, setMeSubTab] = useState<'profile' | 'vocab'>('profile');
+  const [isEditingProfile, setIsEditingProfile] = useState(false);
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState<{ text: string; isError: boolean } | null>(null);
@@ -421,11 +422,14 @@ export default function DashboardClient() {
   const filteredRooms = liveRooms.filter((r) => r.type === voiceLiveSubTab);
   const isThreadOpen = activeTab === 'talks' && activeConvId !== null;
   const isConnectOpen = activeTab === 'connect';
+  const isMeOpen = activeTab === 'me' && meSubTab === 'profile';
 
   return (
     <div
       className={`app-shell${isThreadOpen ? ' ht-chat-open' : ''}${
         isConnectOpen ? ' ht-connect-open' : ''
+      }${isMeOpen ? ' ht-me-open' : ''}${
+        isMeOpen && isEditingProfile ? ' ht-edit-profile-open' : ''
       }`}
     >
       <header className="ht-topbar">
@@ -908,6 +912,13 @@ export default function DashboardClient() {
                   selectedInterestIds={selectedInterestIds}
                   settings={settings}
                   reports={reports}
+                  momentsCount={moments.filter((m) => m.author_id === profile.id).length}
+                  partners={partners}
+                  isEditingProfile={isEditingProfile}
+                  onSetEditingProfile={setIsEditingProfile}
+                  onOpenMoments={() => setActiveTab('moments')}
+                  onOpenLearn={() => setMeSubTab('vocab')}
+                  onLogout={handleLogout}
                   onRefresh={loadWorkspaceData}
                   onNotify={notify}
                 />
