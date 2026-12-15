@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { ChevronDown } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { asPostAuthClient, getPostAuthDestination } from '../lib/authRedirect';
-import BrandLogo from './components/BrandLogo';
+import HelloWorldLogo from '../components/HelloWorldLogo';
 
 const UI_LANGS = [
   { code: 'en', flag: '🇺🇸', label: 'English', headline: 'Talk to the World & Make Global Friends', cta: 'Join Hello World', loginPrompt: 'Already have an account?', loginLink: 'Log In' },
@@ -66,7 +66,7 @@ export default function HomePage() {
           gap: 14,
         }}
       >
-        <BrandLogo size={64} showText={false} />
+        <HelloWorldLogo size={64} />
         <div style={{ fontSize: 28, fontWeight: 900, letterSpacing: '-0.02em' }}>
           Hello <span style={{ color: '#FACC15' }}>World</span>
         </div>
@@ -182,7 +182,7 @@ export default function HomePage() {
       {/* Bottom Hero */}
       <div style={{ width: '100%', maxWidth: 420, margin: '0 auto', textAlign: 'center' }}>
         <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
-          <BrandLogo size={36} showText={false} />
+          <HelloWorldLogo size={36} />
           <span style={{ fontSize: 22, fontWeight: 900 }}>
             Hello <span style={{ color: '#FACC15' }}>World</span>
           </span>

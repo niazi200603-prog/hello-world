@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import BrandLogo from '../components/BrandLogo';
+import HelloWorldLogo from '../../components/HelloWorldLogo';
 
 export const metadata = {
   title: 'Privacy Policy — Hello World',
@@ -28,7 +28,7 @@ export default function PrivacyPage() {
     >
       <div style={containerStyle}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 28 }}>
-          <BrandLogo size={32} showText={false} />
+          <HelloWorldLogo size={32} />
           <span style={{ fontSize: 20, fontWeight: 900 }}>
             Hello <span style={{ color: '#FACC15' }}>World</span>
           </span>

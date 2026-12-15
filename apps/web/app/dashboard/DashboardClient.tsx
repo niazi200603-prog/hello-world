@@ -40,7 +40,7 @@ import type {
   UserSettingsRow,
   VocabRow,
 } from '../../lib/types';
-import BrandLogo from '../components/BrandLogo';
+import HelloWorldLogo from '../../components/HelloWorldLogo';
 import DiscoverTab from './components/DiscoverTab';
 import MessagesTab from './components/MessagesTab';
 import FeedTab from './components/FeedTab';
@@ -512,7 +512,14 @@ export default function DashboardClient() {
       <main className="auth-shell">
         <div className="auth-card">
           <Link href="/">
-            <BrandLogo size={36} />
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+              <HelloWorldLogo size={36} />
+              <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.08 }}>
+                <span style={{ fontWeight: 900, fontSize: 18, letterSpacing: '-0.02em' }}>
+                  Hello <span style={{ color: '#FACC15' }}>World</span>
+                </span>
+              </span>
+            </span>
           </Link>
           <h1>Connect Supabase</h1>
           <p className="muted">
@@ -529,7 +536,17 @@ export default function DashboardClient() {
       <main className="auth-shell">
         <div className="auth-card" style={{ textAlign: 'center' }}>
           <div style={{ display: 'flex', justifyContent: 'center' }}>
-            <BrandLogo size={44} subtitle="Learn · Practice · Connect" />
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+              <HelloWorldLogo size={44} />
+              <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.08, textAlign: 'left' }}>
+                <span style={{ fontWeight: 900, fontSize: 18, letterSpacing: '-0.02em' }}>
+                  Hello <span style={{ color: '#FACC15' }}>World</span>
+                </span>
+                <span style={{ fontSize: 10, fontWeight: 700, opacity: 0.8 }}>
+                  Learn · Practice · Connect
+                </span>
+              </span>
+            </span>
           </div>
           <h2 style={{ marginTop: 14 }}>Loading Language Talks…</h2>
           {toast && <p className="notice error">{toast.text}</p>}
@@ -587,7 +604,7 @@ export default function DashboardClient() {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <BrandLogo showText={false} size={28} />
+            <HelloWorldLogo size={28} />
             <h1 className="ht-title">{headerTitleMap[activeTab]}</h1>
           </div>
 
@@ -615,7 +632,17 @@ export default function DashboardClient() {
       <div className="app-layout">
         <aside className="desktop-sidebar">
           <div style={{ padding: '4px 8px 10px' }}>
-            <BrandLogo size={32} subtitle="Learn · Practice · Connect" />
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+              <HelloWorldLogo size={32} />
+              <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.08 }}>
+                <span style={{ fontWeight: 900, fontSize: 16, letterSpacing: '-0.02em' }}>
+                  Hello <span style={{ color: '#FACC15' }}>World</span>
+                </span>
+                <span style={{ fontSize: 10, fontWeight: 700, opacity: 0.8 }}>
+                  Learn · Practice · Connect
+                </span>
+              </span>
+            </span>
           </div>
 
           <button
@@ -768,7 +795,7 @@ export default function DashboardClient() {
                 assistantRow={
                   <div className="ht-chat-row" onClick={() => setActiveTab('voicelive')}>
                     <div className="ht-avatar-wrap">
-                      <BrandLogo showText={false} size={38} />
+                      <HelloWorldLogo size={38} />
                       <span className="ht-flag-badge">{country.flag}</span>
                     </div>
                     <div style={{ flex: 1, minWidth: 0 }}>

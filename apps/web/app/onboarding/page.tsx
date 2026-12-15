@@ -4,6 +4,7 @@ import { useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { uploadMediaToExternalStorage } from '@/lib/mediaUpload';
+import HelloWorldLogo from '@/components/HelloWorldLogo';
 
 const COUNTRIES = ['United States', 'Canada', 'United Kingdom', 'Australia', 'India', 'Germany', 'France', 'Spain', 'Japan', 'Brazil', 'Mexico', 'Other'];
 const LANGUAGES = ['English', 'Spanish', 'French', 'German', 'Japanese', 'Korean', 'Chinese', 'Italian', 'Portuguese', 'Arabic', 'Hindi', 'Other'];
@@ -96,7 +97,10 @@ export default function OnboardingPage() {
 
   return (
     <div className="max-w-md mx-auto py-10 px-4">
-      <h1 className="text-2xl font-bold mb-2">Welcome to Helloworld</h1>
+      <div className="flex items-center gap-3 mb-2">
+        <HelloWorldLogo size={44} />
+        <h1 className="text-2xl font-bold">Welcome to Helloworld</h1>
+      </div>
       <p className="text-muted-foreground mb-6">Step {step} of 4</p>
       {error && (
         <div className="mb-4 p-3 rounded bg-red-100 text-red-700 text-sm border border-red-200">

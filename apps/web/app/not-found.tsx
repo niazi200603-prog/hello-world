@@ -1,3 +1,5 @@
+import HelloWorldLogo from '../components/HelloWorldLogo';
+
 export const dynamic = 'force-dynamic';
 
 export default function NotFound() {
@@ -15,6 +17,7 @@ export default function NotFound() {
         textAlign: 'center',
       }}
     >
+      <HelloWorldLogo size={72} style={{ marginBottom: 16 }} />
       <h1 style={{ fontSize: 42, margin: '0 0 8px' }}>404</h1>
       <p style={{ opacity: 0.75, marginBottom: 20 }}>
         This page could not be found.

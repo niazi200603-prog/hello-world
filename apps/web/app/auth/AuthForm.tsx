@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Globe2 } from 'lucide-react';
+import HelloWorldLogo from '../../components/HelloWorldLogo';
 import { SUPPORTED_COUNTRIES } from '@helloworld/shared';
 import { supabase } from '../../lib/supabase';
 import { asPostAuthClient, getPostAuthDestination } from '../../lib/authRedirect';
@@ -97,10 +97,19 @@ export default function AuthForm({ mode }: { mode: 'login' | 'signup' | 'reset' 
   return (
     <main className="auth-shell">
       <div className="auth-card">
-        <Link className="brand auth-brand" href="/">
-          <span className="logo">
-            <Globe2 size={20} />
-          </span>
+        <Link
+          href="/"
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 8,
+            fontWeight: 800,
+            letterSpacing: '0.04em',
+            textDecoration: 'none',
+            color: 'inherit',
+          }}
+        >
+          <HelloWorldLogo size={28} />
           HELLO WORLD
         </Link>
 

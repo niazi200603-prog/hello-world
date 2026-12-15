@@ -12,7 +12,7 @@ import {
 import { supabase } from '../../lib/supabase';
 import { asPostAuthClient, getPostAuthDestination } from '../../lib/authRedirect';
 import { getCountryInfo, getLanguageInfo } from '../../lib/helpers';
-import BrandLogo from '../components/BrandLogo';
+import HelloWorldLogo from '../../components/HelloWorldLogo';
 
 const NATIVE_QUICK_CODES = ['ur', 'en', 'zh', 'ps', 'ar'];
 const LEARNING_QUICK_CODES = ['en', 'zh', 'ja', 'ko', 'es', 'fr', 'pt', 'de', 'it'];
@@ -266,7 +266,7 @@ export default function SignupPage() {
               }}
             >
               <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                <BrandLogo size={24} showText={false} />
+                <HelloWorldLogo size={24} />
                 <h1 style={{ margin: 0, fontSize: 19, fontWeight: 800 }}>Sign-up Method</h1>
               </div>
               <Link href="/" className="ht-tray-close" aria-label="Close">

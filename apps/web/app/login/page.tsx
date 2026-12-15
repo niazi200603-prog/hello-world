@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { ChevronLeft, Facebook, Mail, X } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { asPostAuthClient, getPostAuthDestination } from '../../lib/authRedirect';
-import BrandLogo from '../components/BrandLogo';
+import HelloWorldLogo from '../../components/HelloWorldLogo';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -189,7 +189,7 @@ export default function LoginPage() {
           <ChevronLeft size={24} />
         </Link>
         <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-          <BrandLogo size={26} showText={false} />
+          <HelloWorldLogo size={26} />
           <span style={{ fontWeight: 800, fontSize: 16 }}>
             Hello <span style={{ color: '#FACC15' }}>World</span>
           </span>
