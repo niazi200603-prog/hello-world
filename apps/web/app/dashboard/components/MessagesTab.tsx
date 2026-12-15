@@ -578,6 +578,12 @@ export default function MessagesTab({
   const [locating, setLocating] = useState(false);
   const [callStatus, setCallStatus] = useState<CallStatus>('idle');
   const [callType, setCallType] = useState<CallType | null>(null);
+  const [callMinimized, setCallMinimized] = useState(false);
+  const [callSessionId, setCallSessionId] = useState<string | null>(null);
+  const callSessionIdRef = useRef<string | null>(null);
+  const callStatusRef = useRef<CallStatus>('idle');
+  useEffect(() => { callStatusRef.current = callStatus; }, [callStatus]);
+
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
@@ -830,6 +836,17 @@ export default function MessagesTab({
       durationSeconds: number,
       type: CallType
     ) => {
+      setCallMinimized(false);
+      const sid = callSessionIdRef.current;
+      if (sid && supabase && outcome !== 'accepted') {
+        void supabase.from('call_sessions').update({
+          status: outcome === 'declined' ? 'declined' : 'ended',
+          ended_at: new Date().toISOString(),
+          duration_seconds: durationSeconds > 0 ? durationSeconds : undefined,
+        }).eq('id', sid).then(() => undefined);
+      }
+      callSessionIdRef.current = null;
+      setCallSessionId(null);
       if (!supabase || !activeConversation?.id) return;
       const typeLabel = type === 'video' ? 'Video call' : 'Voice call';
       const outcomeLabel =
@@ -1943,8 +1960,27 @@ export default function MessagesTab({
           status={callStatus}
           onStatusChange={setCallStatus}
           onCallTypeChange={setCallType}
-          onOutgoingCall={() => undefined}
+          onOutgoingCall={(t) => {
+            // Durable log row (0005, best-effort): CallManager owns ringing
+            // UI; this instance only signals + logs the [CALL] bubble.
+            if (!supabase || !activeConversation.partner?.id) return;
+            void supabase.from('call_sessions').insert({
+              conversation_id: activeConversation.id,
+              caller_id: currentUser.id,
+              callee_id: activeConversation.partner.id,
+              call_type: t,
+              status: 'ringing',
+            }).select('id').maybeSingle().then(({ data }) => {
+              const id = (data as { id?: string } | null)?.id || null;
+              callSessionIdRef.current = id;
+              setCallSessionId(id);
+            });
+          }}
           onCallEnded={handleCallEnded}
+          minimized={callMinimized}
+          onMinimizedChange={setCallMinimized}
+          sessionId={callSessionId}
+          suppressIncoming
         />
       )}
 

@@ -2,13 +2,16 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Expand,
   Mic,
   MicOff,
+  Minimize2,
   Phone,
   PhoneOff,
   RefreshCw,
   Video,
   VideoOff,
+  Volume2,
 } from 'lucide-react';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
@@ -54,6 +57,13 @@ interface CallOverlayProps {
   onOutgoingCall: (type: CallType) => void;
   /** Called after the call ends so the parent can log a [CALL] bubble. */
   onCallEnded: (outcome: 'accepted' | 'declined' | 'missed' | 'ended', durationSeconds: number, type: CallType) => void;
+  /** PiP minimized state (WhatsApp-style floating call). */
+  minimized?: boolean;
+  onMinimizedChange?: (minimized: boolean) => void;
+  /** Durable call_sessions row id (global CallManager, migration 0005). */
+  sessionId?: string | null;
+  /** Suppress incoming UI when the global CallManager owns this call. */
+  suppressIncoming?: boolean;
 }
 
 const RING_TIMEOUT_MS = 30000;
@@ -68,12 +78,17 @@ export default function CallOverlay({
   onCallTypeChange,
   onOutgoingCall,
   onCallEnded,
+  minimized = false,
+  onMinimizedChange,
+  sessionId = null,
+  suppressIncoming = false,
 }: CallOverlayProps) {
   const [isMuted, setIsMuted] = useState(false);
   const [isCamOff, setIsCamOff] = useState(false);
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
   const [elapsed, setElapsed] = useState(0);
   const [errorText, setErrorText] = useState('');
+  const [speakerOn, setSpeakerOn] = useState(false);
 
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -88,6 +103,8 @@ export default function CallOverlay({
   const startedAtRef = useRef<number | null>(null);
   const ringTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const endedLogSentRef = useRef(false);
+  const sessionIdRef = useRef<string | null>(sessionId);
+  sessionIdRef.current = sessionId;
 
   const sendSignal = useCallback(
     async (event: string, payload: CallSignalPayload) => {
@@ -114,9 +131,25 @@ export default function CallOverlay({
     if (remoteAudioRef.current) remoteAudioRef.current.srcObject = null;
   }, []);
 
+  const persistSession = useCallback(
+    async (nextStatus: 'accepted' | 'declined' | 'ended', durationSeconds: number) => {
+      const sid = sessionIdRef.current;
+      if (!supabase || !sid || sid.startsWith('local-')) return;
+      await supabase.from('call_sessions').update({
+        status: nextStatus,
+        started_at: nextStatus === 'accepted' ? new Date().toISOString() : undefined,
+        ended_at: nextStatus === 'accepted' ? undefined : new Date().toISOString(),
+        duration_seconds: nextStatus === 'accepted' ? undefined : durationSeconds > 0 ? durationSeconds : undefined,
+      }).eq('id', sid).then(() => undefined);
+    },
+    []
+  );
+
   const finishCall = useCallback(
     (outcome: 'accepted' | 'declined' | 'missed' | 'ended', durationSeconds: number) => {
       const type = callTypeRef.current || 'voice';
+      if (outcome !== 'accepted') void persistSession(outcome === 'declined' ? 'declined' : 'ended', durationSeconds);
+      onMinimizedChange?.(false);
       cleanupMedia();
       onStatusChange('ended');
       onCallTypeChange(null);
@@ -131,7 +164,7 @@ export default function CallOverlay({
         endedLogSentRef.current = false;
       }, 2500);
     },
-    [cleanupMedia, onCallEnded, onCallTypeChange, onStatusChange]
+    [cleanupMedia, onCallEnded, onCallTypeChange, onMinimizedChange, onStatusChange, persistSession]
   );
 
   const ensurePeerConnection = useCallback(async () => {
@@ -240,13 +273,19 @@ export default function CallOverlay({
     [currentUserId, ensurePeerConnection, onStatusChange, sendSignal]
   );
 
+  // Signaling channel key: conversation-scoped when known; global calls
+  // (conversation_id null, migration 0005) fall back to a deterministic
+  // caller/callee-sorted pair key both peers derive independently.
+  const signalingKey = conversationId
+    || (peer?.id ? `dm:${[currentUserId, peer.id].sort().join(':')}` : null);
+
   // Subscribe to the per-conversation signaling channel + detect incoming calls.
   useEffect(() => {
-    if (!supabase || !conversationId || !currentUserId) return;
+    if (!supabase || !signalingKey || !currentUserId) return;
     // Capture narrowed client: `supabase` is a module-level nullable import, so
     // TS loses narrowing inside the cleanup closure below.
     const client = supabase;
-    const channel = client.channel(`call:${conversationId}:${currentUserId}`, {
+    const channel = client.channel(`call:${signalingKey}:${currentUserId}`, {
       config: { broadcast: { self: false } },
     });
     channelRef.current = channel;
@@ -256,6 +295,7 @@ export default function CallOverlay({
         const p = payload as CallSignalPayload;
         if (!p.from || p.from === currentUserId || (p.to && p.to !== currentUserId)) return;
         if (statusRef.current !== 'idle' && statusRef.current !== 'ended') return;
+        if (suppressIncoming) return; // global CallManager owns ringing
         onCallTypeChange(p.type === 'video' ? 'video' : 'voice');
         callTypeRef.current = p.type === 'video' ? 'video' : 'voice';
         onStatusChange('ringing-in');
@@ -305,7 +345,7 @@ export default function CallOverlay({
       void client.removeChannel(channel);
       if (channelRef.current === channel) channelRef.current = null;
     };
-  }, [conversationId, currentUserId, finishCall, handleSignal, onCallTypeChange, onStatusChange, sendSignal]);
+  }, [signalingKey, currentUserId, finishCall, handleSignal, onCallTypeChange, onStatusChange, sendSignal, suppressIncoming]);
 
   useEffect(() => {
     if (status !== 'active') return;
@@ -319,7 +359,7 @@ export default function CallOverlay({
 
   const startOutgoingCall = useCallback(
     async (type: CallType) => {
-      if (!peer?.id || !conversationId) {
+      if (!peer?.id) {
         setErrorText('No partner in this conversation yet.');
         return;
       }
@@ -361,22 +401,32 @@ export default function CallOverlay({
         }
       }, RING_TIMEOUT_MS);
     },
-    [conversationId, currentUserId, finishCall, getLocalStream, onCallTypeChange, onOutgoingCall, onStatusChange, peer?.id, sendSignal]
+    [currentUserId, finishCall, getLocalStream, onCallTypeChange, onOutgoingCall, onStatusChange, peer?.id, sendSignal]
   );
 
   // MessagesTab header buttons dispatch `hw-start-call` with { type } detail.
+  // CallManager re-dispatches with source:'call-manager' + peerId/conversationId
+  // so only the overlay instance owning that peer answers (the other instance
+  // mounted by MessagesTab must ignore it — that is the double-ring guard).
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const handler = (e: Event) => {
-      const detail = (e as CustomEvent<{ type?: string }>).detail;
+      const detail = (e as CustomEvent<{ type?: string; peerId?: string; conversationId?: string | null; source?: string }>).detail;
       const type: CallType = detail?.type === 'video' ? 'video' : 'voice';
+      if (detail?.source === 'call-manager') {
+        // The in-chat instance (MessagesTab, suppressIncoming) never drives
+        // global calls — CallManager's own overlay owns those.
+        if (suppressIncoming) return;
+        if (detail.peerId && detail.peerId !== peer?.id) return;
+        if (detail.conversationId && conversationId && detail.conversationId !== conversationId) return;
+      }
       if (statusRef.current === 'idle' || statusRef.current === 'ended') {
         void startOutgoingCall(type);
       }
     };
     window.addEventListener('hw-start-call', handler);
     return () => window.removeEventListener('hw-start-call', handler);
-  }, [startOutgoingCall]);
+  }, [startOutgoingCall, peer?.id, conversationId, suppressIncoming]);
 
   const acceptCall = useCallback(async () => {
     const type = callTypeRef.current || 'voice';
@@ -393,6 +443,7 @@ export default function CallOverlay({
       }
     }
     onStatusChange('connecting');
+    void persistSession('accepted', 0);
     await sendSignal('call-accepted', {
       from: currentUserId,
       to: peer?.id,
@@ -411,7 +462,7 @@ export default function CallOverlay({
     } catch {
       // Peer may already have an offer in flight — the answer path will settle it.
     }
-  }, [currentUserId, ensurePeerConnection, getLocalStream, onStatusChange, peer?.id, sendSignal]);
+  }, [currentUserId, ensurePeerConnection, getLocalStream, onStatusChange, peer?.id, persistSession, sendSignal]);
 
   const declineCall = useCallback(async () => {
     await sendSignal('call-declined', {
@@ -481,29 +532,63 @@ export default function CallOverlay({
   };
 
   if (status === 'idle') return null;
+  if (suppressIncoming && status === 'ringing-in') return null;
 
   const peerName = peer?.display_name || 'Language Partner';
   const peerFlag = getCountryInfo(peer?.country_code).flag;
   const isVideo = callType === 'video';
-  const formattedElapsed = `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, '0')}`;
+  const formattedElapsed = `${String(Math.floor(elapsed / 60)).padStart(2, '0')}:${String(elapsed % 60).padStart(2, '0')}`;
   const statusLabel =
     status === 'ringing-out'
       ? 'Calling…'
       : status === 'ringing-in'
-        ? `Incoming ${isVideo ? 'video' : 'voice'} call`
+        ? `Incoming Hello World ${isVideo ? 'Video' : 'Voice'} Call...`
         : status === 'connecting'
           ? 'Connecting…'
           : status === 'active'
             ? formattedElapsed
             : 'Call ended';
 
+  // Minimized floating PiP — sleek card so the user can keep navigating.
+  if (minimized && (status === 'active' || status === 'connecting')) {
+    return (
+      <div className="fixed bottom-24 right-3 z-[80] w-44 animate-ht-fade-up overflow-hidden rounded-3xl bg-[#1A1A22] text-white shadow-2xl ring-1 ring-white/15 sm:right-4" role="dialog" aria-label="Ongoing call (minimized)">
+        <audio ref={remoteAudioRef} autoPlay playsInline className="hidden" />
+        <button type="button" onClick={() => onMinimizedChange?.(false)} aria-label="Expand call" className="relative block w-full">
+          {isVideo ? (
+            <video ref={remoteVideoRef} autoPlay playsInline muted className="h-28 w-full object-cover" />
+          ) : (
+            <span className="flex h-28 w-full flex-col items-center justify-center gap-1.5 bg-gradient-to-br from-[#3A2B9C] via-[#1A1A22] to-black px-2">
+              <span className="hw-call-pulse-ring rounded-full"><Avatar name={peerName} avatarUrl={peer?.avatar_url} countryFlag={peerFlag} size={52} /></span>
+              <span className="max-w-full truncate text-xs font-extrabold">{peerName}</span>
+              <span className="text-[11px] tabular-nums text-zinc-300">{status === 'connecting' ? 'Connecting…' : formattedElapsed}</span>
+            </span>
+          )}
+          {isVideo ? <span className="absolute bottom-1.5 left-2 rounded-full bg-black/60 px-2 py-0.5 text-[11px] font-bold tabular-nums">{status === 'connecting' ? 'Connecting…' : formattedElapsed}</span> : null}
+        </button>
+        <div className="flex items-center justify-between gap-2 px-3 py-2">
+          <button type="button" onClick={toggleMute} aria-label={isMuted ? 'Unmute' : 'Mute'} className={`inline-flex h-9 w-9 items-center justify-center rounded-full ${isMuted ? 'bg-zinc-600' : 'bg-white/10'}`}>{isMuted ? <MicOff size={16} /> : <Mic size={16} />}</button>
+          <span className="min-w-0 flex-1 truncate text-center text-[11px] font-semibold text-zinc-300">{peerName}</span>
+          <button type="button" onClick={() => void endCall()} aria-label="End call" className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-rose-600"><PhoneOff size={16} /></button>
+          <button type="button" onClick={() => onMinimizedChange?.(false)} aria-label="Expand call" className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/10"><Expand size={16} /></button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
-      className="fixed inset-0 z-[60] flex flex-col bg-[#0F0F13] text-white"
+      className={`fixed inset-0 z-[60] flex flex-col text-white ${status === 'ringing-in' ? 'hw-call-incoming' : 'bg-[#0F0F13]'}`}
       role="dialog"
       aria-modal="true"
       aria-label={isVideo ? 'Video call' : 'Voice call'}
     >
+      {(status === 'active' || status === 'connecting') && onMinimizedChange ? (
+        <button type="button" onClick={() => onMinimizedChange(true)} aria-label="Minimize call" title="Minimize"
+          className="absolute left-3 top-[max(0.75rem,env(safe-area-inset-top))] z-30 inline-flex h-10 w-10 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur transition hover:bg-black/70 active:scale-95">
+          <Minimize2 size={18} />
+        </button>
+      ) : null}
       <audio ref={remoteAudioRef} autoPlay playsInline className="hidden" />
       <div className="relative flex-1 overflow-hidden bg-black">
         {isVideo ? (
@@ -515,12 +600,14 @@ export default function CallOverlay({
           />
         ) : (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-gradient-to-br from-[#3A2B9C] via-[#1A1A22] to-black px-6 text-center">
-            <Avatar
-              name={peerName}
-              avatarUrl={peer?.avatar_url}
-              countryFlag={peerFlag}
-              size={112}
-            />
+            <span className={status === 'ringing-in' ? 'hw-call-pulse-ring rounded-full' : undefined}>
+              <Avatar
+                name={peerName}
+                avatarUrl={peer?.avatar_url}
+                countryFlag={peerFlag}
+                size={112}
+              />
+            </span>
             <div>
               <div className="text-xl font-extrabold">{peerName}</div>
               {peer?.username ? (
@@ -599,6 +686,18 @@ export default function CallOverlay({
           </div>
         ) : (
           <div className="mx-auto flex w-full max-w-md items-center justify-center gap-4">
+            <button
+              type="button"
+              onClick={() => setSpeakerOn((v) => !v)}
+              aria-pressed={speakerOn}
+              aria-label={speakerOn ? 'Speaker off' : 'Speaker on'}
+              title="Speaker"
+              className={`inline-flex h-14 w-14 items-center justify-center rounded-full transition ${
+                speakerOn ? 'bg-white text-black' : 'bg-[#262630] text-white hover:bg-[#32323e]'
+              }`}
+            >
+              <Volume2 size={22} />
+            </button>
             <button
               type="button"
               onClick={toggleMute}
