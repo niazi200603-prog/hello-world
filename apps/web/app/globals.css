@@ -2153,6 +2153,92 @@ button {
   box-shadow: 0 4px 20px rgba(124, 92, 255, 0.4);
 }
 
+/* ===== Splash, Welcome & 7-Step Onboarding ===== */
+.hw-welcome-shell {
+  min-height: 100dvh;
+  background: radial-gradient(circle at 50% 18%, rgba(124, 92, 255, 0.24), transparent 58%), #121216;
+  color: #f5f7ff;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: calc(16px + env(safe-area-inset-top, 0px)) 20px calc(24px + env(safe-area-inset-bottom, 0px));
+}
+
+.hw-floating-bubble {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(38, 38, 44, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #f5f7ff;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.hw-onboard-shell {
+  min-height: 100dvh;
+  background: radial-gradient(circle at top, rgba(124, 92, 255, 0.16), transparent 52%), #121216;
+  color: #f5f7ff;
+  display: flex;
+  flex-direction: column;
+  padding: calc(12px + env(safe-area-inset-top, 0px)) 16px calc(20px + env(safe-area-inset-bottom, 0px));
+}
+
+.hw-onboard-progress-track {
+  flex: 1;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.hw-onboard-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ffffff, #7c5cff);
+  transition: width 0.25s ease;
+}
+
+.hw-onboard-card {
+  background: #1c1c21;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 16px;
+  padding: 13px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.hw-onboard-card.selected {
+  border-color: #7c5cff;
+  background: rgba(124, 92, 255, 0.14);
+}
+
+.hw-primary-pill-btn {
+  width: 100%;
+  height: 48px;
+  border-radius: 999px;
+  border: none;
+  background: #7c5cff;
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.hw-primary-pill-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 /* ===== Mobile Bottom Navigation Bar (iPhone + Android Safe Area) ===== */
 .ht-bottom-bar {
   position: fixed;

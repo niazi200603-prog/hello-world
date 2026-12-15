@@ -1378,7 +1378,7 @@ export default function ProfileAndSettingsTab({
             <h3 className="ht-edit-section-title">Other</h3>
             <div className="ht-edit-card">
               <div className="ht-edit-row">
-                <span style={{ fontSize: 13.5, color: '#8e8e98' }}>HelloTalk ID</span>
+                <span style={{ fontSize: 13.5, color: '#8e8e98' }}>Hello World ID</span>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   {editingField === 'handle' ? (
                     <>
@@ -1620,7 +1620,7 @@ export default function ProfileAndSettingsTab({
         <div className="ht-subview-body">
           <div className="ht-edit-card">
             <div className="ht-edit-row" style={{ cursor: 'pointer' }} onClick={() => setView('edit-profile')}>
-              <span>HelloTalk ID</span>
+              <span>Hello World ID</span>
               <span style={{ color: '#a1a1aa', fontSize: 13 }}>@{username} &gt;</span>
             </div>
             <div className="ht-edit-row">
