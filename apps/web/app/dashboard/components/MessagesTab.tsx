@@ -29,6 +29,11 @@ import { supabase } from '../../../lib/supabase';
 import { getCountryInfo } from '../../../lib/helpers';
 import { uploadMediaToExternalStorage } from '../../../lib/mediaUpload';
 import type { ConversationPreview, MessageRow, ProfileRow } from '../../../lib/types';
+import CallOverlay, {
+  type CallPeer,
+  type CallStatus,
+  type CallType,
+} from '../../../components/CallOverlay';
 
 const MAX_VOICE_SECONDS = 30;
 const VOICE_BUCKET = 'voice-messages';
@@ -199,6 +204,7 @@ function formatMessagePreview(body?: string | null, messageType?: string | null)
   if (body?.startsWith('[IMG]')) return '📷 Photo';
   if (body?.startsWith('[GIFT]')) return '🎁 Sent a gift';
   if (body?.startsWith('[LOC]')) return '📍 Shared a location';
+  if (body?.startsWith('[CALL]')) return '📞 Call';
   if (messageType === 'audio' && !body) return '🎤 Voice message';
   return body || '';
 }
@@ -207,6 +213,7 @@ type ParsedMessageBody =
   | { kind: 'image'; src: string }
   | { kind: 'gift'; emoji: string; name: string; coins: string }
   | { kind: 'location'; lat: string; lng: string; label: string }
+  | { kind: 'call'; label: string; durationLabel: string }
   | { kind: 'text'; text: string };
 
 function parseStructuredMessage(body?: string | null): ParsedMessageBody {
@@ -232,6 +239,15 @@ function parseStructuredMessage(body?: string | null): ParsedMessageBody {
       lat: lat.trim(),
       lng: lng.trim(),
       label: labelPart.trim() || 'My Current Location',
+    };
+  }
+  if (body.startsWith('[CALL]')) {
+    const rest = body.slice(6).trim();
+    const [labelPart = 'Voice call', durationPart = ''] = rest.split('|');
+    return {
+      kind: 'call',
+      label: labelPart.trim() || 'Voice call',
+      durationLabel: durationPart.trim(),
     };
   }
   return { kind: 'text', text: body };
@@ -560,6 +576,8 @@ export default function MessagesTab({
   const [activeTray, setActiveTray] = useState<'plus' | 'emoji' | 'gift' | null>(null);
   const [lightboxImageSrc, setLightboxImageSrc] = useState<string | null>(null);
   const [locating, setLocating] = useState(false);
+  const [callStatus, setCallStatus] = useState<CallStatus>('idle');
+  const [callType, setCallType] = useState<CallType | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
@@ -804,6 +822,41 @@ export default function MessagesTab({
       }
     },
     [activeConvId, currentUser.id, loadMessages, onNotify]
+  );
+
+  const handleCallEnded = useCallback(
+    async (
+      outcome: 'accepted' | 'declined' | 'missed' | 'ended',
+      durationSeconds: number,
+      type: CallType
+    ) => {
+      if (!supabase || !activeConversation?.id) return;
+      const typeLabel = type === 'video' ? 'Video call' : 'Voice call';
+      const outcomeLabel =
+        outcome === 'declined'
+          ? 'Declined'
+          : outcome === 'missed'
+            ? 'Missed'
+            : durationSeconds > 0
+              ? `Duration ${Math.floor(durationSeconds / 60)}:${String(durationSeconds % 60).padStart(2, '0')}`
+              : 'Ended';
+      const body = `[CALL]${typeLabel} | ${outcomeLabel}`;
+      try {
+        await supabase.from('messages').insert({
+          conversation_id: activeConversation.id,
+          sender_id: currentUser.id,
+          body,
+        });
+        await supabase
+          .from('conversations')
+          .update({ updated_at: new Date().toISOString() })
+          .eq('id', activeConversation.id);
+        await loadMessages();
+      } catch {
+        // Call logging is best-effort — the call itself already happened.
+      }
+    },
+    [activeConversation?.id, currentUser.id, loadMessages]
   );
 
   async function handleSendMessage(e: React.FormEvent) {
@@ -1257,6 +1310,33 @@ export default function MessagesTab({
       );
     }
 
+    if (parsed.kind === 'call') {
+      return (
+        <div className="ht-call-card">
+          <span
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              width: 30,
+              height: 30,
+              borderRadius: '50%',
+              background: 'rgba(255,255,255,0.16)',
+              flexShrink: 0,
+            }}
+          >
+            <Phone size={15} />
+          </span>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 14, fontWeight: 700 }}>{parsed.label}</div>
+            {parsed.durationLabel ? (
+              <div style={{ fontSize: 11, opacity: 0.8, fontWeight: 600 }}>{parsed.durationLabel}</div>
+            ) : null}
+          </div>
+        </div>
+      );
+    }
+
     return <span>{parsed.text}</span>;
   }
 
@@ -1334,11 +1414,36 @@ export default function MessagesTab({
           <button
             type="button"
             className="ht-header-icon-btn"
-            onClick={() => onNotify('Voice call ready — connect LiveKit next!')}
+            onClick={() => {
+              if (callStatus !== 'idle' && callStatus !== 'ended') {
+                onNotify('You already have an active call.');
+                return;
+              }
+              window.dispatchEvent(
+                new CustomEvent('hw-start-call', { detail: { type: 'voice' } })
+              );
+            }}
             aria-label="Voice Call"
             title="Voice Call"
           >
             <Phone size={19} />
+          </button>
+          <button
+            type="button"
+            className="ht-header-icon-btn"
+            onClick={() => {
+              if (callStatus !== 'idle' && callStatus !== 'ended') {
+                onNotify('You already have an active call.');
+                return;
+              }
+              window.dispatchEvent(
+                new CustomEvent('hw-start-call', { detail: { type: 'video' } })
+              );
+            }}
+            aria-label="Video Call"
+            title="Video Call"
+          >
+            <Video size={19} />
           </button>
           <button
             type="button"
@@ -1358,7 +1463,13 @@ export default function MessagesTab({
               className="ht-header-menu-item"
               onClick={() => {
                 setShowHeaderMenu(false);
-                onNotify('Video call ready — connect LiveKit next!');
+                if (callStatus !== 'idle' && callStatus !== 'ended') {
+                  onNotify('You already have an active call.');
+                  return;
+                }
+                window.dispatchEvent(
+                  new CustomEvent('hw-start-call', { detail: { type: 'video' } })
+                );
               }}
             >
               <Video size={15} /> Video Call
@@ -1393,7 +1504,8 @@ export default function MessagesTab({
           const isSpecialCard =
             parsedBody?.kind === 'image' ||
             parsedBody?.kind === 'gift' ||
-            parsedBody?.kind === 'location';
+            parsedBody?.kind === 'location' ||
+            parsedBody?.kind === 'call';
           const isPartnerPlainText = !isMine && !isAudioMessage && parsedBody?.kind === 'text';
           const showDivider = shouldShowTimeDivider(
             index > 0 ? messages[index - 1].created_at : undefined,
@@ -1806,6 +1918,35 @@ export default function MessagesTab({
           </button>
         </div>
       </form>
+
+      {activeConversation?.partner && (
+        <CallOverlay
+          currentUserId={currentUser.id}
+          currentUserName={currentUser.display_name}
+          conversationId={activeConversation.id}
+          peer={
+            activeConversation.partner
+              ? ({
+                  id: activeConversation.partner.id,
+                  display_name: activeConversation.partner.display_name,
+                  username: activeConversation.partner.username,
+                  country_code: activeConversation.partner.country_code,
+                  avatar_url:
+                    activeConversation.partner.avatar_url ||
+                    activeConversation.partner.photo_url ||
+                    activeConversation.partner.profile_photo_url ||
+                    null,
+                } as CallPeer)
+              : null
+          }
+          callType={callType}
+          status={callStatus}
+          onStatusChange={setCallStatus}
+          onCallTypeChange={setCallType}
+          onOutgoingCall={() => undefined}
+          onCallEnded={handleCallEnded}
+        />
+      )}
 
       {lightboxImageSrc && (
         <div

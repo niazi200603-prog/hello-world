@@ -10,6 +10,16 @@ export interface ProfileRow {
   visibility: 'public' | 'private';
   membership: 'free' | 'vip';
   is_admin: boolean;
+  /** HelloTalk profile extensions (migration 20261216 / 0002 fallbacks). */
+  gender?: string | null;
+  city?: string | null;
+  birthday?: string | null;
+  show_age?: boolean | null;
+  show_city?: boolean | null;
+  show_country?: boolean | null;
+  avatar_url?: string | null;
+  photo_url?: string | null;
+  profile_photo_url?: string | null;
 }
 
 export interface UserLanguageRow {
@@ -33,6 +43,9 @@ export interface PartnerProfile {
   bio: string;
   country_code: string | null;
   birth_date: string | null;
+  show_age?: boolean | null;
+  gender?: string | null;
+  avatar_url?: string | null;
   membership: 'free' | 'vip';
   created_at?: string | null;
   user_languages: UserLanguageRow[];
@@ -60,6 +73,9 @@ export interface ConversationPreview {
     display_name: string;
     username: string;
     country_code: string | null;
+    avatar_url?: string | null;
+    photo_url?: string | null;
+    profile_photo_url?: string | null;
   } | null;
 }
 
@@ -130,6 +146,10 @@ export interface PublicProfileRow {
   bio: string | null;
   country_code: string | null;
   birth_date: string | null;
+  /** Alias of birth_date added by migration 20261216 (falls back gracefully). */
+  birthday?: string | null;
+  /** `false` hides the calculated age everywhere on this profile. Default true. */
+  show_age?: boolean | null;
   membership: 'free' | 'vip';
   is_admin?: boolean;
   created_at: string | null;

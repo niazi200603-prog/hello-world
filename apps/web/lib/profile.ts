@@ -6,12 +6,18 @@ type Client = {
   rpc(fn: string, args?: Record<string, unknown>): Promise<{ data: unknown; error: unknown }>;
 };
 
+const PROFILE_20261216 =
+  'id, username, display_name, bio, country_code, birth_date, birthday, show_age, membership, is_admin, created_at, gender, city, headline, avatar_url, photo_url, profile_photo_url, avatar_path, native_language, target_language, learning_language, proficiency_level, user_languages(language_code, proficiency, is_native, learning_goal), user_interests(interest_id, interests(name))';
 const PROFILE_EXTENDED =
   'id, username, display_name, bio, country_code, birth_date, membership, is_admin, created_at, gender, city, headline, avatar_url, photo_url, profile_photo_url, avatar_path, native_language, target_language, learning_language, proficiency_level, user_languages(language_code, proficiency, is_native, learning_goal), user_interests(interest_id, interests(name))';
 const PROFILE_CORE =
   'id, username, display_name, bio, country_code, birth_date, membership, is_admin, created_at, avatar_path, user_languages(language_code, proficiency, is_native, learning_goal), user_interests(interest_id, interests(name))';
 
 export async function fetchPublicProfile(client: Client, userId: string) {
+  // Try the newest schema first (birthday/show_age), then fall back gracefully
+  // while the 20261216 migration is still being applied.
+  const latest = await client.from('profiles').select(PROFILE_20261216).eq('id', userId).maybeSingle();
+  if (!latest.error && latest.data) return latest.data as PublicProfileRow;
   const extended = await client.from('profiles').select(PROFILE_EXTENDED).eq('id', userId).maybeSingle();
   if (!extended.error && extended.data) return extended.data as PublicProfileRow;
   const core = await client.from('profiles').select(PROFILE_CORE).eq('id', userId).maybeSingle();

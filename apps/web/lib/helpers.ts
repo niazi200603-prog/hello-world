@@ -108,6 +108,13 @@ export function getAge(birthDate?: string | null): number | null {
   return age >= 0 ? age : null;
 }
 
+/** Zodiac sign name without the emoji glyph, or null when no birthday. */
+export function getZodiacName(dateStr?: string | null): string | null {
+  const full = getZodiacSign(dateStr);
+  if (full === 'Not set') return null;
+  return full.replace(/\s*[♈♉♊♋♌♍♎♏♐♑♒♓]\s*$/, '').trim();
+}
+
 export function getZodiacSign(dateStr?: string | null): string {
   if (!dateStr) return 'Not set';
   const d = new Date(dateStr);

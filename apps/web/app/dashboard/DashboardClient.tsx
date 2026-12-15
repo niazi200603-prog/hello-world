@@ -45,19 +45,9 @@ import MessagesTab from './components/MessagesTab';
 import FeedTab from './components/FeedTab';
 import LearnTab from './components/LearnTab';
 import ProfileAndSettingsTab from './components/ProfileAndSettingsTab';
+import VoiceLiveTab from '../../components/VoiceLiveTab';
 
 type BottomTabKey = 'talks' | 'connect' | 'moments' | 'voicelive' | 'me';
-
-interface LiveRoomPreview {
-  id: string;
-  title: string;
-  language: string;
-  hostName: string;
-  hostHandle: string;
-  speakers: number;
-  listeners: number;
-  type: 'voice' | 'stream';
-}
 
 export default function DashboardClient() {
   const router = useRouter();
@@ -93,31 +83,6 @@ export default function DashboardClient() {
   const [vocabulary, setVocabulary] = useState<VocabRow[]>([]);
   const [reports, setReports] = useState<ReportRow[]>([]);
 
-  const [newRoomTitle, setNewRoomTitle] = useState('');
-  const [newRoomLang, setNewRoomLang] = useState('English');
-  const [liveRooms, setLiveRooms] = useState<LiveRoomPreview[]>([
-    {
-      id: 'room-official-1',
-      title: 'English & Urdu Speaking Practice Lounge',
-      language: 'English / Urdu',
-      hostName: 'Hello world official',
-      hostHandle: 'helloworldoffic_e283b7a3',
-      speakers: 3,
-      listeners: 14,
-      type: 'voice',
-    },
-    {
-      id: 'stream-official-1',
-      title: 'Live Q&A: Speak Confidently with Native Partners',
-      language: 'English',
-      hostName: 'Hello world official',
-      hostHandle: 'helloworldoffic_e283b7a3',
-      speakers: 1,
-      listeners: 32,
-      type: 'stream',
-    },
-  ]);
-
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
   }, [theme]);
@@ -148,12 +113,25 @@ export default function DashboardClient() {
     const { data: profData, error: profErr } = await supabase
       .from('profiles')
       .select(
-        'id, username, display_name, bio, country_code, birth_date, visibility, membership, is_admin'
+        'id, username, display_name, bio, country_code, birth_date, birthday, show_age, gender, city, headline, avatar_url, photo_url, profile_photo_url, visibility, membership, is_admin'
       )
       .eq('id', user.id)
       .single();
 
-    if (profErr || !profData) {
+    // Pre-0002/0003 schema: retry with the core columns only.
+    const effectiveProfData = profErr
+      ? (
+          await supabase
+            .from('profiles')
+            .select(
+              'id, username, display_name, bio, country_code, birth_date, visibility, membership, is_admin'
+            )
+            .eq('id', user.id)
+            .single()
+        ).data
+      : profData;
+
+    if (!effectiveProfData) {
       notify(
         'Profile could not be loaded. Make sure you ran supabase/migrations/0001_initial_schema.sql in your Supabase SQL Editor.',
         true
@@ -162,7 +140,7 @@ export default function DashboardClient() {
       return;
     }
 
-    setProfile(profData as ProfileRow);
+    setProfile(effectiveProfData as ProfileRow);
 
     const [
       langRes,
@@ -309,7 +287,7 @@ export default function DashboardClient() {
       }
     }
 
-    if (profData.is_admin) {
+    if (effectiveProfData.is_admin) {
       const { data: repData } = await supabase
         .from('user_reports')
         .select('id, reporter_id, target_user_id, reason, details, status, created_at')
@@ -334,6 +312,13 @@ export default function DashboardClient() {
       setActiveTab('talks');
     }
   }, [searchParams, conversations]);
+
+  // Deep links from room/live clients: /dashboard?tab=live lands on Voice & Live.
+  useEffect(() => {
+    if (searchParams?.get('tab') === 'live') {
+      setActiveTab('voicelive');
+    }
+  }, [searchParams]);
 
   // Deep links from /profile: ?tab=me&view=edit-profile lands on the editor.
   const initialMeView =
@@ -399,30 +384,6 @@ export default function DashboardClient() {
     }
   }
 
-  function handleCreateLiveRoom(type: 'voice' | 'stream') {
-    if (!profile) return;
-    const cleanTitle =
-      newRoomTitle.trim() ||
-      (type === 'voice'
-        ? `${newRoomLang} Practice Voice Room`
-        : `${newRoomLang} Live Learning Stream`);
-    const created: LiveRoomPreview = {
-      id: `room-${Date.now()}`,
-      title: cleanTitle,
-      language: newRoomLang,
-      hostName: profile.display_name,
-      hostHandle: profile.username,
-      speakers: 1,
-      listeners: 1,
-      type,
-    };
-    setLiveRooms((prev) => [created, ...prev]);
-    setNewRoomTitle('');
-    notify(
-      `${type === 'voice' ? 'Voice Room' : 'Live Stream'} "${cleanTitle}" is now live in your cohort!`
-    );
-  }
-
   async function handleLogout() {
     if (supabase) await supabase.auth.signOut();
     // Clear in-client state so no stale profile/session data lingers in this
@@ -480,7 +441,6 @@ export default function DashboardClient() {
     me: 'Me',
   };
 
-  const filteredRooms = liveRooms.filter((r) => r.type === voiceLiveSubTab);
   const isThreadOpen = activeTab === 'talks' && activeConvId !== null;
   const isConnectOpen = activeTab === 'connect';
   const isMeOpen = activeTab === 'me' && meSubTab === 'profile';
@@ -802,138 +762,13 @@ export default function DashboardClient() {
           )}
 
           {activeTab === 'voicelive' && (
-            <section className="card">
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  flexWrap: 'wrap',
-                  gap: 12,
-                  marginBottom: 16,
-                }}
-              >
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <button
-                    className={`ht-pill ${voiceLiveSubTab === 'voice' ? 'active' : ''}`}
-                    onClick={() => setVoiceLiveSubTab('voice')}
-                  >
-                    <Headphones size={13} style={{ verticalAlign: 'middle', marginRight: 5 }} />
-                    Voice Rooms ({liveRooms.filter((r) => r.type === 'voice').length})
-                  </button>
-                  <button
-                    className={`ht-pill ${voiceLiveSubTab === 'stream' ? 'active' : ''}`}
-                    onClick={() => setVoiceLiveSubTab('stream')}
-                  >
-                    <Video size={13} style={{ verticalAlign: 'middle', marginRight: 5 }} />
-                    Live Streams ({liveRooms.filter((r) => r.type === 'stream').length})
-                  </button>
-                </div>
-
-                <span className="tag emerald">
-                  <ShieldCheck size={12} />{' '}
-                  {ageGroup === 'adult' ? '18+ Cohort Only' : '13–17 Cohort Only'}
-                </span>
-              </div>
-
-              <div
-                style={{
-                  display: 'flex',
-                  gap: 8,
-                  flexWrap: 'wrap',
-                  padding: 12,
-                  borderRadius: 14,
-                  background: 'var(--bg-elevated)',
-                  border: '1px solid var(--border)',
-                }}
-              >
-                <input
-                  style={{ flex: 1, minWidth: 180 }}
-                  placeholder={
-                    voiceLiveSubTab === 'voice'
-                      ? 'Topic for your Voice Room...'
-                      : 'Title for your Live Stream...'
-                  }
-                  value={newRoomTitle}
-                  onChange={(e) => setNewRoomTitle(e.target.value)}
-                />
-                <select
-                  style={{ width: 130 }}
-                  value={newRoomLang}
-                  onChange={(e) => setNewRoomLang(e.target.value)}
-                >
-                  <option>English</option>
-                  <option>Urdu</option>
-                  <option>Arabic</option>
-                  <option>Chinese</option>
-                  <option>Pashto</option>
-                  <option>Spanish</option>
-                </select>
-                <button
-                  className={voiceLiveSubTab === 'voice' ? 'btn primary' : 'btn live-btn'}
-                  onClick={() => handleCreateLiveRoom(voiceLiveSubTab)}
-                >
-                  {voiceLiveSubTab === 'voice' ? (
-                    <>
-                      <Mic size={15} /> Create Voice Room
-                    </>
-                  ) : (
-                    <>
-                      <Radio size={15} /> Go Live
-                    </>
-                  )}
-                </button>
-              </div>
-
-              <div className="live-grid">
-                {filteredRooms.map((room) => (
-                  <div key={room.id} className="room-card">
-                    <div>
-                      <div
-                        style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          marginBottom: 8,
-                        }}
-                      >
-                        <span className={room.type === 'voice' ? 'tag emerald' : 'badge-live'}>
-                          {room.type === 'voice' ? room.language : `LIVE · ${room.language}`}
-                        </span>
-                        <span className="muted" style={{ fontSize: 12 }}>
-                          <Users size={13} style={{ verticalAlign: 'middle' }} />{' '}
-                          {room.speakers + room.listeners}
-                        </span>
-                      </div>
-                      <h3 style={{ margin: '0 0 6px', fontSize: 16 }}>{room.title}</h3>
-                      <p className="muted" style={{ margin: 0, fontSize: 12 }}>
-                        Host: <b>{room.hostName}</b> (@{room.hostHandle})
-                      </p>
-                    </div>
-
-                    <button
-                      className="btn sm primary"
-                      style={{ width: '100%' }}
-                      onClick={() =>
-                        notify(
-                          `Entering "${room.title}" — ready to connect LiveKit audio/video next!`
-                        )
-                      }
-                    >
-                      {room.type === 'voice' ? (
-                        <>
-                          <PhoneCall size={13} /> Join Voice Room
-                        </>
-                      ) : (
-                        <>
-                          <Video size={13} /> Watch Live Stream
-                        </>
-                      )}
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </section>
+            <VoiceLiveTab
+              key={voiceLiveSubTab}
+              initialMode={voiceLiveSubTab}
+              currentUserId={profile.id}
+              currentUserName={profile.display_name}
+              onNotify={notify}
+            />
           )}
 
           {activeTab === 'me' && (

@@ -444,7 +444,14 @@ export default function ProfileAndSettingsTab({
   const [visibility, setVisibility] = useState<'public' | 'private'>(currentUser.visibility);
   const [onlineVisible, setOnlineVisible] = useState(settings.online_status_visible);
 
-  const [ext, setExt] = useState<ExtendedProfileState>(DEFAULT_EXT);
+  const [ext, setExt] = useState<ExtendedProfileState>(() => ({
+    ...DEFAULT_EXT,
+    avatarUrl:
+      currentUser.avatar_url || currentUser.photo_url || currentUser.profile_photo_url || '',
+    gender: currentUser.gender || '',
+    hometown: currentUser.city || '',
+    showAge: currentUser.show_age !== false,
+  }));
   const [editingField, setEditingField] = useState<string | null>(null);
   const [showLangModal, setShowLangModal] = useState<'native' | 'learning' | null>(null);
   const [newLangCode, setNewLangCode] = useState('zh');
@@ -493,6 +500,18 @@ export default function ProfileAndSettingsTab({
         merged.streak = 1;
         merged.lastVisitDate = today;
         merged.checkedInToday = false;
+      }
+
+      // Database values win for the syncable fields (localStorage keeps
+      // working as the legacy fallback for anything not yet in Supabase).
+      if (currentUser.avatar_url || currentUser.photo_url || currentUser.profile_photo_url) {
+        merged.avatarUrl =
+          currentUser.avatar_url || currentUser.photo_url || currentUser.profile_photo_url || '';
+      }
+      if (currentUser.gender) merged.gender = currentUser.gender;
+      if (currentUser.city) merged.hometown = currentUser.city;
+      if (currentUser.show_age !== undefined && currentUser.show_age !== null) {
+        merged.showAge = currentUser.show_age !== false;
       }
 
       window.localStorage.setItem(storageKey, JSON.stringify(merged));
@@ -545,6 +564,53 @@ export default function ProfileAndSettingsTab({
     });
   }
 
+  /**
+   * Persist HelloTalk-style profile fields to Supabase with schema fallbacks:
+   * newest columns first (birthday/show_age, migration 0003), then the 0002
+   * extended columns, then the 0001 core columns. Returns true when a write
+   * succeeded so callers can refresh; failures are silent because every field
+   * also lives in localStorage (see updateExt).
+   */
+  async function persistProfileFields(fields: Record<string, unknown>): Promise<boolean> {
+    if (!supabase || Object.keys(fields).length === 0) return false;
+    const NEWEST_ONLY = ['birthday', 'show_age', 'show_city', 'show_country'];
+    const CORE_ONLY = ['display_name', 'username', 'bio', 'country_code', 'birth_date', 'visibility'];
+    const entries = Object.entries(fields);
+    const withoutNewest = Object.fromEntries(entries.filter(([k]) => !NEWEST_ONLY.includes(k)));
+    const coreOnly = Object.fromEntries(entries.filter(([k]) => CORE_ONLY.includes(k)));
+    const columnSets: Record<string, unknown>[] = [
+      { ...fields, updated_at: new Date().toISOString() },
+      { ...withoutNewest, updated_at: new Date().toISOString() },
+      { ...coreOnly, updated_at: new Date().toISOString() },
+    ];
+    for (const payload of columnSets) {
+      const hasDataColumn = Object.keys(payload).some((k) => k !== 'updated_at');
+      if (!hasDataColumn) continue;
+      try {
+        const { error } = await supabase.from('profiles').update(payload).eq('id', currentUser.id);
+        if (!error) return true;
+      } catch {
+        // Try the next older column set.
+      }
+    }
+    return false;
+  }
+
+  async function handleTogglePrivacy(
+    key: 'showAge' | 'showCity' | 'showCountry',
+    value: boolean
+  ) {
+    updateExt({ [key]: value } as Partial<ExtendedProfileState>);
+    if (!supabase) return;
+    const columnMap: Record<string, Record<string, unknown>> = {
+      showAge: { show_age: value },
+      showCity: { show_city: value },
+      showCountry: { show_country: value },
+    };
+    await persistProfileFields(columnMap[key]);
+    await onRefresh();
+  }
+
   async function saveCoreProfile(overrides?: Partial<{
     display_name: string;
     username: string;
@@ -585,6 +651,8 @@ export default function ProfileAndSettingsTab({
     try {
       const finalUrl = await uploadMediaToExternalStorage(file, 'helloworld/avatars');
       updateExt({ avatarUrl: finalUrl });
+      await persistProfileFields({ avatar_url: finalUrl, photo_url: finalUrl });
+      await onRefresh();
       onNotify('Avatar photo updated!');
     } catch {
       onNotify('Could not process avatar image.', true);
@@ -597,9 +665,11 @@ export default function ProfileAndSettingsTab({
       return;
     }
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
+      async (pos) => {
         const label = `${pos.coords.latitude.toFixed(2)}, ${pos.coords.longitude.toFixed(2)}`;
         updateExt({ locationLabel: label });
+        await persistProfileFields({ city: label });
+        await onRefresh();
         onNotify('Location updated via GPS!');
       },
       () => onNotify('Location permission denied.', true),
@@ -1338,6 +1408,10 @@ export default function ProfileAndSettingsTab({
                 <input
                   value={ext.hometown}
                   onChange={(e) => updateExt({ hometown: e.target.value })}
+                  onBlur={async (e) => {
+                    await persistProfileFields({ city: e.target.value.trim() || null });
+                    await onRefresh();
+                  }}
                   placeholder="City / Town"
                   style={{ width: 150, padding: '6px 10px', fontSize: 12.5 }}
                 />
@@ -1450,7 +1524,12 @@ export default function ProfileAndSettingsTab({
                 <span style={{ fontSize: 13.5, color: '#8e8e98' }}>Gender</span>
                 <select
                   value={ext.gender}
-                  onChange={(e) => updateExt({ gender: e.target.value })}
+                  onChange={async (e) => {
+                    const nextGender = e.target.value;
+                    updateExt({ gender: nextGender });
+                    await persistProfileFields({ gender: nextGender || null });
+                    await onRefresh();
+                  }}
                   style={{ width: 150, padding: '6px 8px', fontSize: 12.5 }}
                 >
                   <option value="">Not set</option>
@@ -1470,6 +1549,7 @@ export default function ProfileAndSettingsTab({
                     const nextDob = e.target.value;
                     setBirthDate(nextDob);
                     await saveCoreProfile({ birth_date: nextDob });
+                    await persistProfileFields({ birthday: nextDob || null });
                   }}
                   style={{ width: 145, padding: '6px 8px', fontSize: 12.5 }}
                 />
@@ -1762,7 +1842,15 @@ export default function ProfileAndSettingsTab({
                     checked={val}
                     onChange={() => {
                       const nextVal = !val;
-                      updateExt({ [row.key]: nextVal });
+                      if (
+                        row.key === 'showAge' ||
+                        row.key === 'showCity' ||
+                        row.key === 'showCountry'
+                      ) {
+                        void handleTogglePrivacy(row.key, nextVal);
+                      } else {
+                        updateExt({ [row.key]: nextVal });
+                      }
                       if (row.key === 'updateLocation' && nextVal) {
                         handleRefreshGps();
                       }
