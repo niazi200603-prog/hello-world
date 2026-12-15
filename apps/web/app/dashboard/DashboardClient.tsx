@@ -188,7 +188,7 @@ export default function DashboardClient() {
         )
         .neq('id', user.id)
         .eq('visibility', 'public')
-        .limit(50),
+        .limit(30),
       supabase
         .from('partner_requests')
         .select(
@@ -203,7 +203,7 @@ export default function DashboardClient() {
         )
         .is('deleted_at', null)
         .order('created_at', { ascending: false })
-        .limit(40),
+        .limit(20),
       supabase
         .from('saved_vocabulary')
         .select('id, language_code, term, translation, example_sentence, mastery_level, created_at')
@@ -323,6 +323,19 @@ export default function DashboardClient() {
   useEffect(() => {
     loadWorkspaceData();
   }, [loadWorkspaceData]);
+
+  useEffect(() => {
+    if (!supabase || !profile?.id || typeof window === 'undefined') return;
+    const presenceKey = `hw_last_seen_ping_${profile.id}`;
+    const lastPing = Number(window.localStorage.getItem(presenceKey) || '0');
+    if (Date.now() - lastPing < 60_000) return;
+
+    window.localStorage.setItem(presenceKey, String(Date.now()));
+    void supabase
+      .from('profiles')
+      .update({ updated_at: new Date().toISOString() })
+      .eq('id', profile.id);
+  }, [profile?.id]);
 
   async function handleOpenChatWithUser(partnerId: string) {
     if (!supabase) return;

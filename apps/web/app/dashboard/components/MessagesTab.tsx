@@ -26,11 +26,11 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../../lib/supabase';
 import { getCountryInfo } from '../../../lib/helpers';
+import { uploadMediaToExternalStorage } from '../../../lib/mediaUpload';
 import type { ConversationPreview, MessageRow, ProfileRow } from '../../../lib/types';
 
-const MAX_VOICE_SECONDS = 60;
+const MAX_VOICE_SECONDS = 30;
 const VOICE_BUCKET = 'voice-messages';
-const CHAT_MEDIA_BUCKET = 'chat-media';
 const QUICK_EMOJIS = [
   '👋',
   '😂',
@@ -569,8 +569,34 @@ export default function MessagesTab({
   const recordingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const recordingSecondsRef = useRef(0);
   const discardRecordingRef = useRef(false);
+  const seenMessageIdsRef = useRef<Set<string>>(new Set());
 
   const activeConversation = conversations.find((c) => c.id === activeConvId) || null;
+
+  const purgeSeenMessages = useCallback(async (convId: string | null) => {
+    if (!supabase || !convId || seenMessageIdsRef.current.size === 0) return;
+    const ids = Array.from(seenMessageIdsRef.current);
+    seenMessageIdsRef.current.clear();
+    try {
+      await supabase.from('messages').delete().in('id', ids);
+    } catch {
+      // Ignore cleanup errors
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!supabase || typeof window === 'undefined') return;
+    const doneKey = 'hw_7d_cleanup_done';
+    if (window.sessionStorage.getItem(doneKey)) return;
+    window.sessionStorage.setItem(doneKey, '1');
+
+    const cutoffIso = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+    void supabase
+      .from('messages')
+      .delete()
+      .eq('sender_id', currentUser.id)
+      .lt('created_at', cutoffIso);
+  }, [currentUser.id]);
 
   const cleanupRecorderResources = useCallback(() => {
     if (recordingTimerRef.current) {
@@ -587,6 +613,7 @@ export default function MessagesTab({
 
   useEffect(() => {
     return () => {
+      void purgeSeenMessages(activeConvId);
       discardRecordingRef.current = true;
       if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
         mediaRecorderRef.current.stop();
@@ -599,7 +626,7 @@ export default function MessagesTab({
       setActiveTray(null);
       setLightboxImageSrc(null);
     };
-  }, [activeConvId, cleanupRecorderResources]);
+  }, [activeConvId, cleanupRecorderResources, purgeSeenMessages]);
 
   useEffect(() => {
     if (!supabase || conversations.length === 0) return;
@@ -653,17 +680,23 @@ export default function MessagesTab({
         'id, conversation_id, sender_id, message_type, body, media_path, translated_body, created_at, profiles(display_name, username), message_corrections(id, corrected_text, explanation, created_at)'
       )
       .eq('conversation_id', activeConvId)
-      .order('created_at', { ascending: true })
-      .limit(150);
+      .order('created_at', { ascending: false })
+      .limit(30);
 
     if (error) {
       onNotify(error.message, true);
       return;
     }
 
-    setMessages((data || []) as unknown as MessageRow[]);
+    const ordered = ((data || []) as unknown as MessageRow[]).reverse();
+    for (const row of ordered) {
+      if (row.sender_id !== currentUser.id) {
+        seenMessageIdsRef.current.add(row.id);
+      }
+    }
+    setMessages(ordered);
     setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 80);
-  }, [activeConvId, onNotify]);
+  }, [activeConvId, currentUser.id, onNotify]);
 
   useEffect(() => {
     loadMessages();
@@ -672,33 +705,65 @@ export default function MessagesTab({
   useEffect(() => {
     if (!supabase || !activeConvId) return;
 
-    const channel = supabase
-      .channel(`conv-${activeConvId}`)
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'messages',
-          filter: `conversation_id=eq.${activeConvId}`,
-        },
-        () => loadMessages()
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'message_corrections',
-        },
-        () => loadMessages()
-      )
-      .subscribe();
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+
+    const subscribeChannel = () => {
+      if (!supabase || channel || document.visibilityState === 'hidden') return;
+      channel = supabase
+        .channel(`conv-${activeConvId}`)
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'messages',
+            filter: `conversation_id=eq.${activeConvId}`,
+          },
+          () => loadMessages()
+        )
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'message_corrections',
+          },
+          () => loadMessages()
+        )
+        .subscribe();
+    };
+
+    const unsubscribeChannel = () => {
+      if (supabase && channel) {
+        supabase.removeChannel(channel);
+        channel = null;
+      }
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        void purgeSeenMessages(activeConvId);
+        unsubscribeChannel();
+      } else {
+        subscribeChannel();
+      }
+    };
+
+    const handlePageHide = () => {
+      void purgeSeenMessages(activeConvId);
+      unsubscribeChannel();
+    };
+
+    subscribeChannel();
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('pagehide', handlePageHide);
 
     return () => {
-      supabase?.removeChannel(channel);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('pagehide', handlePageHide);
+      unsubscribeChannel();
     };
-  }, [activeConvId, loadMessages]);
+  }, [activeConvId, loadMessages, purgeSeenMessages]);
 
   const sendBodyMessage = useCallback(
     async (bodyText: string, options?: { clearDraft?: boolean; errorMsg?: string }) => {
@@ -802,33 +867,7 @@ export default function MessagesTab({
     setActiveTray(null);
     setSending(true);
     try {
-      const { blob, dataUrl } = await compressImageToJpeg(file, 800, 0.75);
-      const storagePath = `${activeConvId}/${currentUser.id}-${Date.now()}.jpg`;
-
-      let imageRef = dataUrl;
-      const { error: uploadError } = await supabase.storage
-        .from(CHAT_MEDIA_BUCKET)
-        .upload(storagePath, blob, {
-          contentType: 'image/jpeg',
-          upsert: false,
-        });
-
-      if (!uploadError) {
-        const { data: signedData } = await supabase.storage
-          .from(CHAT_MEDIA_BUCKET)
-          .createSignedUrl(storagePath, 60 * 60 * 24 * 365);
-        if (signedData?.signedUrl) {
-          imageRef = signedData.signedUrl;
-        } else {
-          const { data: pubData } = supabase.storage
-            .from(CHAT_MEDIA_BUCKET)
-            .getPublicUrl(storagePath);
-          if (pubData?.publicUrl) {
-            imageRef = pubData.publicUrl;
-          }
-        }
-      }
-
+      const imageRef = await uploadMediaToExternalStorage(file, 'helloworld/chat-media');
       setSending(false);
       await sendBodyMessage(`[IMG]${imageRef}`, { errorMsg: 'Failed to send photo' });
     } catch (err) {
@@ -850,24 +889,10 @@ export default function MessagesTab({
 
     setSending(true);
     try {
-      const mimeType = audioBlob.type || 'audio/webm';
-      const ext = extensionForMime(mimeType);
-      const storagePath = `${activeConvId}/${currentUser.id}-${Date.now()}.${ext}`;
-
-      let resolvedMediaPath: string;
-      const { error: uploadError } = await supabase.storage
-        .from(VOICE_BUCKET)
-        .upload(storagePath, audioBlob, {
-          contentType: mimeType,
-          upsert: false,
-        });
-
-      if (!uploadError) {
-        resolvedMediaPath = storagePath;
-      } else {
-        // Fallback to inline base64 data URI when storage bucket is not configured
-        resolvedMediaPath = await blobToDataUrl(audioBlob);
-      }
+      const resolvedMediaPath = await uploadMediaToExternalStorage(
+        audioBlob,
+        'helloworld/voice-messages'
+      );
 
       const previewLabel = `Voice message (${formatAudioDuration(durationSec)})`;
       const { error: insertError } = await supabase.from('messages').insert({
@@ -914,10 +939,10 @@ export default function MessagesTab({
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const preferredMime = pickSupportedAudioMimeType();
-      const recorder = new MediaRecorder(
-        stream,
-        preferredMime ? { mimeType: preferredMime } : undefined
-      );
+      const recorder = new MediaRecorder(stream, {
+        ...(preferredMime ? { mimeType: preferredMime } : {}),
+        audioBitsPerSecond: 16000,
+      });
 
       mediaStreamRef.current = stream;
       mediaRecorderRef.current = recorder;
@@ -1229,7 +1254,10 @@ export default function MessagesTab({
           <button
             type="button"
             className="ht-header-icon-btn"
-            onClick={() => onSelectConv(null)}
+            onClick={() => {
+              void purgeSeenMessages(activeConvId);
+              onSelectConv(null);
+            }}
             aria-label="Back to all chats"
             title="Back to chats"
           >

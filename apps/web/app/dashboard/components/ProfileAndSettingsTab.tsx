@@ -55,6 +55,7 @@ import {
 } from '@helloworld/shared';
 import { supabase } from '../../../lib/supabase';
 import { getCountryInfo, getLanguageInfo } from '../../../lib/helpers';
+import { uploadMediaToExternalStorage } from '../../../lib/mediaUpload';
 import type {
   InterestRow,
   PartnerProfile,
@@ -576,18 +577,9 @@ export default function ProfileAndSettingsTab({
   async function handleAvatarUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file || !supabase) return;
+    if (!file) return;
     try {
-      const { blob, dataUrl } = await compressAvatarToJpeg(file);
-      const path = `${currentUser.id}/avatar-${Date.now()}.jpg`;
-      let finalUrl = dataUrl;
-      const { error: uploadErr } = await supabase.storage
-        .from('avatars')
-        .upload(path, blob, { contentType: 'image/jpeg', upsert: true });
-      if (!uploadErr) {
-        const { data: pub } = supabase.storage.from('avatars').getPublicUrl(path);
-        if (pub?.publicUrl) finalUrl = pub.publicUrl;
-      }
+      const finalUrl = await uploadMediaToExternalStorage(file, 'helloworld/avatars');
       updateExt({ avatarUrl: finalUrl });
       onNotify('Avatar photo updated!');
     } catch {
