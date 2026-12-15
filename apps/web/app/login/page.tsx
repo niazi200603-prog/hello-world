@@ -65,9 +65,7 @@ export default function LoginPage() {
     setErrorMsg(null);
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'facebook',
-      options: {
-        redirectTo: `${window.location.origin}/onboarding`,
-      },
+      options: { redirectTo: window.location.origin + '/onboarding' },
     });
     if (error) setErrorMsg(error.message);
   }
