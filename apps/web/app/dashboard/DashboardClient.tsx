@@ -874,37 +874,17 @@ export default function DashboardClient() {
 
           {activeTab === 'me' && (
             <div>
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  marginBottom: 14,
-                  flexWrap: 'wrap',
-                  gap: 8,
-                }}
-              >
-                <div style={{ display: 'flex', gap: 8 }}>
+              {meSubTab === 'vocab' && (
+                <div style={{ marginBottom: 12 }}>
                   <button
-                    className={`ht-pill ${meSubTab === 'profile' ? 'active' : ''}`}
+                    type="button"
+                    className="btn sm"
                     onClick={() => setMeSubTab('profile')}
                   >
-                    <User size={13} style={{ verticalAlign: 'middle', marginRight: 5 }} />
-                    {profile.is_admin ? 'Profile & Admin' : 'Profile & Safety'}
-                  </button>
-                  <button
-                    className={`ht-pill ${meSubTab === 'vocab' ? 'active' : ''}`}
-                    onClick={() => setMeSubTab('vocab')}
-                  >
-                    <BookOpen size={13} style={{ verticalAlign: 'middle', marginRight: 5 }} />
-                    Vocabulary ({vocabulary.length})
+                    &lt; Back to Me
                   </button>
                 </div>
-
-                <button className="btn sm" onClick={handleLogout}>
-                  <LogOut size={13} /> Log out
-                </button>
-              </div>
+              )}
 
               {meSubTab === 'profile' ? (
                 <ProfileAndSettingsTab

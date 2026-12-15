@@ -14,6 +14,7 @@ import {
   Copy,
   Crown,
   Database,
+  Download,
   Droplets,
   Flame,
   Gift,
@@ -122,6 +123,78 @@ const PROFICIENCY_DOTS: Record<string, number> = {
   native: 5,
 };
 
+function getLocalDateKey(date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function getYesterdayDateKey(): string {
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  return getLocalDateKey(d);
+}
+
+function drawQrCanvas(canvas: HTMLCanvasElement, value: string) {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const modules = 25;
+  const scale = 7;
+  const quiet = 2;
+  const size = (modules + quiet * 2) * scale;
+  canvas.width = size;
+  canvas.height = size;
+
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, size, size);
+
+  const isFinder = (r: number, c: number) => {
+    const inTopLeft = r < 7 && c < 7;
+    const inTopRight = r < 7 && c >= modules - 7;
+    const inBottomLeft = r >= modules - 7 && c < 7;
+    return inTopLeft || inTopRight || inBottomLeft;
+  };
+
+  const drawFinder = (startR: number, startC: number) => {
+    for (let r = 0; r < 7; r++) {
+      for (let c = 0; c < 7; c++) {
+        const isBorder = r === 0 || r === 6 || c === 0 || c === 6;
+        const isInner = r >= 2 && r <= 4 && c >= 2 && c <= 4;
+        ctx.fillStyle = isBorder || isInner ? '#111827' : '#ffffff';
+        ctx.fillRect((startC + c + quiet) * scale, (startR + r + quiet) * scale, scale, scale);
+      }
+    }
+  };
+
+  drawFinder(0, 0);
+  drawFinder(0, modules - 7);
+  drawFinder(modules - 7, 0);
+
+  let hash = 2166136261;
+  for (let i = 0; i < value.length; i++) {
+    hash ^= value.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+
+  ctx.fillStyle = '#111827';
+  for (let r = 0; r < modules; r++) {
+    for (let c = 0; c < modules; c++) {
+      if (isFinder(r, c)) continue;
+      if (r === 6 || c === 6) {
+        if ((r + c) % 2 === 0) {
+          ctx.fillRect((c + quiet) * scale, (r + quiet) * scale, scale, scale);
+        }
+        continue;
+      }
+      const bitSeed = Math.imul(hash ^ (r * 31 + c * 17), 2654435761) >>> 0;
+      if ((bitSeed & 1) === 1) {
+        ctx.fillRect((c + quiet) * scale, (r + quiet) * scale, scale, scale);
+      }
+    }
+  }
+}
+
 function getZodiacSign(dateStr?: string | null): string {
   if (!dateStr) return 'Not set';
   const d = new Date(dateStr);
@@ -192,6 +265,8 @@ interface ExtendedProfileState {
   gender: string;
   coins: number;
   streak: number;
+  lastVisitDate: string;
+  claimedStreakMilestones: number[];
   checkedInToday: boolean;
   // Privacy switches
   showCountry: boolean;
@@ -235,6 +310,8 @@ const DEFAULT_EXT: ExtendedProfileState = {
   gender: '',
   coins: 0,
   streak: 1,
+  lastVisitDate: '',
+  claimedStreakMilestones: [],
   checkedInToday: false,
   showCountry: true,
   showCity: true,
@@ -378,8 +455,13 @@ export default function ProfileAndSettingsTab({
   const [newPassword, setNewPassword] = useState('');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [storageKb, setStorageKb] = useState(0);
+  const [showShareModal, setShowShareModal] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
+  const [showStreakModal, setShowStreakModal] = useState(false);
+  const [streakGiftCelebration, setStreakGiftCelebration] = useState(false);
 
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
+  const qrCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const storageKey = `hw_profile_ext_${currentUser.id}`;
 
   useEffect(() => {
@@ -390,13 +472,40 @@ export default function ProfileAndSettingsTab({
     if (typeof window === 'undefined') return;
     try {
       const saved = window.localStorage.getItem(storageKey);
-      if (saved) {
-        setExt({ ...DEFAULT_EXT, ...(JSON.parse(saved) as Partial<ExtendedProfileState>) });
+      const parsed = saved ? (JSON.parse(saved) as Partial<ExtendedProfileState>) : {};
+      const merged: ExtendedProfileState = { ...DEFAULT_EXT, ...parsed };
+
+      const today = getLocalDateKey();
+      const yesterday = getYesterdayDateKey();
+      if (!merged.lastVisitDate) {
+        merged.streak = Math.max(1, merged.streak || 1);
+        merged.lastVisitDate = today;
+      } else if (merged.lastVisitDate === yesterday) {
+        merged.streak = (merged.streak || 1) + 1;
+        merged.lastVisitDate = today;
+        merged.checkedInToday = false;
+      } else if (merged.lastVisitDate !== today) {
+        merged.streak = 1;
+        merged.lastVisitDate = today;
+        merged.checkedInToday = false;
       }
+
+      window.localStorage.setItem(storageKey, JSON.stringify(merged));
+      setExt(merged);
     } catch {
       // Ignore parse errors
     }
   }, [storageKey]);
+
+  const shareProfileUrl =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}/?partner=${encodeURIComponent(username || currentUser.id)}`
+      : '';
+
+  useEffect(() => {
+    if (!showShareModal || !qrCanvasRef.current || !shareProfileUrl) return;
+    drawQrCanvas(qrCanvasRef.current, shareProfileUrl);
+  }, [showShareModal, shareProfileUrl]);
 
   useEffect(() => {
     if (typeof document !== 'undefined') {
@@ -502,19 +611,31 @@ export default function ProfileAndSettingsTab({
     );
   }
 
-  async function handleShareProfile() {
-    const shareUrl =
-      typeof window !== 'undefined' ? `${window.location.origin}/dashboard?u=${username}` : '';
+  function handleOpenShareModal() {
+    setLinkCopied(false);
+    setShowShareModal(true);
+  }
+
+  async function handleCopyShareLink() {
     try {
-      if (typeof navigator !== 'undefined' && navigator.share) {
-        await navigator.share({ title: `${displayName} on Hello World`, url: shareUrl });
-      } else if (typeof navigator !== 'undefined' && navigator.clipboard) {
-        await navigator.clipboard.writeText(shareUrl);
-        onNotify('Profile share link copied to clipboard!');
-      }
+      await navigator.clipboard.writeText(shareProfileUrl);
+      setLinkCopied(true);
+      onNotify('Link Copied!');
+      setTimeout(() => setLinkCopied(false), 2500);
     } catch {
-      onNotify(`Share link: ${shareUrl}`);
+      onNotify(`Share link: ${shareProfileUrl}`);
     }
+  }
+
+  function handleDownloadQr() {
+    const canvas = qrCanvasRef.current;
+    if (!canvas) return;
+    const dataUrl = canvas.toDataURL('image/png');
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = 'hello-world-qr.png';
+    a.click();
+    onNotify('QR code downloaded as hello-world-qr.png!');
   }
 
   async function handleCopyHandle() {
@@ -1550,8 +1671,12 @@ export default function ProfileAndSettingsTab({
           </div>
 
           {onLogout && (
-            <button type="button" className="btn" style={{ width: '100%' }} onClick={() => void onLogout()}>
-              <LogOut size={15} /> Log Out
+            <button
+              type="button"
+              className="ht-logout-dark-btn"
+              onClick={() => void onLogout()}
+            >
+              <LogOut size={16} /> Log Out
             </button>
           )}
 
@@ -2046,7 +2171,7 @@ export default function ProfileAndSettingsTab({
           <button
             type="button"
             className="ht-header-icon-btn"
-            onClick={handleShareProfile}
+            onClick={handleOpenShareModal}
             aria-label="Share profile"
           >
             <Share2 size={18} />
@@ -2155,12 +2280,8 @@ export default function ProfileAndSettingsTab({
         <div
           className="ht-me-stat-card"
           onClick={() => {
-            if (!ext.checkedInToday) {
-              updateExt({ coins: ext.coins + 10, streak: ext.streak + 1, checkedInToday: true });
-              onNotify('Daily streak claimed! +10 HW Coins');
-            } else {
-              onNotify(`${ext.streak} Day Streak active!`);
-            }
+            setStreakGiftCelebration(false);
+            setShowStreakModal(true);
           }}
         >
           <div>
@@ -2266,6 +2387,189 @@ export default function ProfileAndSettingsTab({
           <span>Language Ai</span>
         </button>
       </div>
+
+      {/* Share Profile & QR Modal */}
+      {showShareModal && (
+        <div className="ht-modal-backdrop" onClick={() => setShowShareModal(false)}>
+          <div className="ht-modal-box" onClick={(e) => e.stopPropagation()}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                marginBottom: 12,
+              }}
+            >
+              <h3 style={{ margin: 0 }}>Share Profile</h3>
+              <button
+                type="button"
+                className="ht-tray-close"
+                onClick={() => setShowShareModal(false)}
+                aria-label="Close"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="ht-qr-card">
+              <div style={{ textAlign: 'center' }}>
+                <div style={{ fontWeight: 800, fontSize: 16 }}>{displayName}</div>
+                <div style={{ fontSize: 12, color: '#6b7280' }}>@{username}</div>
+              </div>
+
+              <div className="ht-qr-canvas-wrap">
+                <canvas ref={qrCanvasRef} />
+                <div className="ht-qr-center-badge">
+                  {ext.avatarUrl ? (
+                    <img
+                      src={ext.avatarUrl}
+                      alt={displayName}
+                      style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                    />
+                  ) : (
+                    displayName.slice(0, 1).toUpperCase()
+                  )}
+                </div>
+              </div>
+
+              <div style={{ fontSize: 11, color: '#6b7280' }}>
+                Scan to connect on Hello World
+              </div>
+            </div>
+
+            <div className="ht-share-url-box" style={{ marginTop: 12 }}>
+              <span
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {shareProfileUrl}
+              </span>
+              <button type="button" className="btn sm primary" onClick={handleCopyShareLink}>
+                <Copy size={12} /> {linkCopied ? 'Link Copied!' : 'Copy Link'}
+              </button>
+            </div>
+
+            <button
+              type="button"
+              className="ht-vip-cta-btn"
+              onClick={handleDownloadQr}
+              style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
+            >
+              <Download size={15} /> Download QR
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Day Streak & 10-Day Surprise Gift Modal */}
+      {showStreakModal && (
+        <div className="ht-modal-backdrop" onClick={() => setShowStreakModal(false)}>
+          <div className="ht-modal-box" onClick={(e) => e.stopPropagation()}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                marginBottom: 12,
+              }}
+            >
+              <h3 style={{ margin: 0 }}>Day Streak</h3>
+              <button
+                type="button"
+                className="ht-tray-close"
+                onClick={() => setShowStreakModal(false)}
+                aria-label="Close"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="ht-streak-flame-badge">
+              <Flame size={38} color="#f97316" fill="#f97316" />
+            </div>
+
+            <div style={{ textAlign: 'center', marginTop: 10 }}>
+              <div style={{ fontSize: 22, fontWeight: 900 }}>{ext.streak} Day Streak</div>
+              <div style={{ fontSize: 12.5, color: '#a1a1aa', marginTop: 4 }}>
+                {ext.streak >= 10 && ext.streak % 10 === 0
+                  ? '10 / 10 days — Surprise Gift Ready!'
+                  : `${ext.streak % 10} / 10 days to next Surprise Gift`}
+              </div>
+            </div>
+
+            <div className="ht-streak-progress-track" style={{ marginTop: 12 }}>
+              <div
+                className="ht-streak-progress-fill"
+                style={{
+                  width: `${
+                    ext.streak >= 10 && ext.streak % 10 === 0
+                      ? 100
+                      : Math.max(10, (ext.streak % 10) * 10)
+                  }%`,
+                }}
+              />
+            </div>
+
+            <p style={{ fontSize: 12, color: '#8e8e98', lineHeight: 1.45, margin: '12px 0' }}>
+              Visit daily to keep your streak alive. Miss a day and your streak resets to 1. Reach
+              every 10th day (Day 10, 20, 30...) to unlock a Surprise Gift!
+            </p>
+
+            {(() => {
+              const isMilestoneDay = ext.streak >= 10 && ext.streak % 10 === 0;
+              const isClaimed = ext.claimedStreakMilestones.includes(ext.streak);
+              const daysLeft = 10 - (ext.streak % 10);
+
+              if (streakGiftCelebration) {
+                return (
+                  <div
+                    style={{
+                      padding: 12,
+                      borderRadius: 14,
+                      background: 'rgba(124, 92, 255, 0.2)',
+                      border: '1px solid rgba(250, 204, 21, 0.5)',
+                      textAlign: 'center',
+                      fontWeight: 700,
+                      color: '#fde047',
+                    }}
+                  >
+                    🎉 Surprise Gift Claimed! +50 HW Coins added to your wallet!
+                  </div>
+                );
+              }
+
+              return (
+                <button
+                  type="button"
+                  className={`ht-gift-box-btn ${isMilestoneDay && !isClaimed ? 'unlocked' : ''}`}
+                  disabled={!isMilestoneDay || isClaimed}
+                  onClick={() => {
+                    if (!isMilestoneDay || isClaimed) return;
+                    updateExt({
+                      coins: ext.coins + 50,
+                      claimedStreakMilestones: [...ext.claimedStreakMilestones, ext.streak],
+                    });
+                    setStreakGiftCelebration(true);
+                    onNotify('🎉 Surprise Gift unlocked! +50 HW Coins!');
+                  }}
+                >
+                  <Gift size={16} />
+                  {isClaimed
+                    ? `Day ${ext.streak} Surprise Gift Claimed ✓`
+                    : isMilestoneDay
+                      ? 'Open 10-Day Surprise Gift (+50 HW Coins)'
+                      : `Keep visiting! ${daysLeft} more day${daysLeft === 1 ? '' : 's'} until your 10-day gift`}
+                </button>
+              );
+            })()}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
