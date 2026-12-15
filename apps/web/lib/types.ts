@@ -66,7 +66,9 @@ export interface MessageRow {
   id: string;
   conversation_id: string;
   sender_id: string;
+  message_type?: 'text' | 'image' | 'video' | 'audio' | 'file' | 'system';
   body: string | null;
+  media_path?: string | null;
   created_at: string;
   message_corrections?: {
     id: string;
