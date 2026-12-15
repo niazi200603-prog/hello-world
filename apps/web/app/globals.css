@@ -2412,4 +2412,94 @@ button {
   .app-shell {
     padding-bottom: 24px;
   }
+
+/* ===== Profile page (/profile + /profile/[id]) — HelloTalk-style ===== */
+.ht-profile-page { min-height: 100dvh; background: #fff; color: #1a1a1a; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; }
+.ht-profile-banner { position: relative; height: 148px; overflow: hidden; background: linear-gradient(135deg, #7b5cff 0%, #6a48e8 45%, #4c2fd8 100%); }
+.ht-profile-map-grid { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(10, 1fr); grid-template-rows: repeat(4, 1fr); pointer-events: none; }
+.ht-profile-map-grid span { border-right: 1px solid rgba(255,255,255,.08); border-bottom: 1px solid rgba(255,255,255,.08); }
+.ht-profile-map-grid span:nth-child(3n) { background: radial-gradient(circle, rgba(255,255,255,.18) 0 3px, transparent 4px); }
+.ht-profile-back { position: absolute; top: max(10px, env(safe-area-inset-top)); left: 6px; width: 40px; height: 40px; border: none; border-radius: 50%; background: transparent; color: #fff; font-size: 28px; line-height: 1; cursor: pointer; display: flex; align-items: center; justify-content: center; z-index: 3; }
+.ht-profile-back:hover { background: rgba(255,255,255,.18); }
+.ht-profile-menu-btn { position: absolute; top: max(10px, env(safe-area-inset-top)); right: 6px; width: 40px; height: 40px; border: none; border-radius: 50%; background: transparent; color: #fff; font-size: 22px; line-height: 1; letter-spacing: 1px; cursor: pointer; display: flex; align-items: center; justify-content: center; z-index: 3; }
+.ht-profile-menu-btn:hover { background: rgba(255,255,255,.18); }
+.ht-profile-localtime { position: absolute; top: max(12px, env(safe-area-inset-top)); right: 54px; z-index: 3; display: inline-flex; align-items: center; gap: 4px; color: #fff; font-size: 12px; font-weight: 600; background: rgba(0,0,0,.18); padding: 3px 8px; border-radius: 999px; }
+.ht-profile-time-dot { width: 7px; height: 7px; border-radius: 50%; background: #2ee66b; box-shadow: 0 0 6px rgba(46,230,107,.9); }
+.ht-profile-globe { position: absolute; right: 18px; bottom: 6px; font-size: 92px; line-height: 1; opacity: .28; pointer-events: none; user-select: none; }
+.ht-profile-avatar-wrap { position: relative; width: 96px; height: 96px; margin: -48px 0 0 16px; z-index: 4; }
+.ht-profile-avatar { width: 96px; height: 96px; border-radius: 50%; object-fit: cover; border: 3px solid #fff; background: #ece9ff; display: block; }
+.ht-profile-avatar-fallback { width: 96px; height: 96px; border-radius: 50%; border: 3px solid #fff; background: linear-gradient(135deg, #b3a6ff, #7b5cff); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 38px; font-weight: 800; }
+.ht-profile-flag { position: absolute; right: -2px; bottom: 8px; font-size: 22px; filter: drop-shadow(0 1px 2px rgba(0,0,0,.35)); }
+.ht-profile-likes-pill { margin: 4px 0 0 110px; display: inline-flex; align-items: center; gap: 4px; background: #f4effe; border: 1px solid transparent; color: #6a48e8; border-radius: 999px; padding: 3px 10px; font-size: 13px; font-weight: 700; cursor: pointer; }
+.ht-profile-likes-pill.liked { background: #6a48e8; color: #fff; }
+.ht-profile-likes-pill:disabled { opacity: .6; cursor: default; }
+.ht-profile-name-row { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; padding: 6px 16px 0; }
+.ht-profile-name { font-size: 24px; font-weight: 800; margin: 0; }
+.ht-profile-name-icons { font-size: 16px; }
+.ht-profile-username-row { display: flex; align-items: center; gap: 8px; padding: 2px 16px 0; color: #8a8a8a; font-size: 14px; }
+.ht-profile-copy-btn { border: none; background: #f2f2f2; border-radius: 6px; width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; font-size: 13px; }
+.ht-profile-copy-btn:hover { background: #e8e8e8; }
+.ht-profile-bio-box { position: relative; margin: 10px 16px 0; padding: 12px 44px 12px 12px; background: #fafafa; border-radius: 12px; font-size: 14px; line-height: 1.5; }
+.ht-profile-translate-btn { position: absolute; top: 8px; right: 8px; border: none; border-radius: 8px; background: #ece9ff; color: #6a48e8; font-weight: 800; font-size: 13px; padding: 5px 7px; cursor: pointer; }
+.ht-profile-translate-btn:hover { background: #ddd3ff; }
+.ht-profile-lang-indicator { display: flex; align-items: center; gap: 14px; padding: 14px 16px 4px; }
+.ht-profile-lang-item { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; }
+.ht-profile-lang-swap { font-size: 16px; color: #6a48e8; }
+.ht-profile-lang-bars { display: inline-flex; gap: 2px; margin-left: 2px; }
+.ht-profile-lang-bar { width: 12px; height: 4px; border-radius: 2px; background: #e3ddff; }
+.ht-profile-lang-bar.filled { background: #6a48e8; }
+.ht-profile-lang-native-bar { width: 12px; height: 4px; border-radius: 2px; background: #6a48e8; }
+
+
+.ht-profile-stats { display: grid; grid-template-columns: repeat(4, 1fr); padding: 14px 4px 8px; }
+.ht-profile-stat { background: none; border: none; text-align: center; cursor: pointer; padding: 4px 2px; font-family: inherit; }
+.ht-profile-stat:hover { background: #fafafa; border-radius: 10px; }
+.ht-profile-stat-num { display: block; font-size: 17px; font-weight: 800; color: #1a1a1a; }
+.ht-profile-stat-label { display: block; font-size: 12px; color: #8a8a8a; margin-top: 1px; }
+.ht-profile-tabs { display: flex; border-top: 1px solid #f0f0f0; margin-top: 8px; position: sticky; top: 0; background: #fff; z-index: 5; }
+.ht-profile-tab { flex: 1; border: none; background: none; padding: 12px 4px 10px; font-size: 14px; font-weight: 600; color: #8a8a8a; cursor: pointer; border-bottom: 2px solid transparent; font-family: inherit; }
+.ht-profile-tab.active { color: #1a1a1a; border-bottom-color: #6a48e8; }
+.ht-profile-tab:hover { color: #1a1a1a; }
+.ht-profile-section-list { padding: 4px 0 110px; }
+.ht-profile-row { display: flex; align-items: center; gap: 12px; padding: 13px 16px; border-bottom: 1px solid #f5f5f5; font-size: 15px; }
+.ht-profile-row-icon { font-size: 18px; width: 24px; text-align: center; flex-shrink: 0; }
+.ht-profile-row-label { color: #8a8a8a; width: 118px; flex-shrink: 0; }
+.ht-profile-row-value { font-weight: 600; }
+.ht-profile-empty { text-align: center; color: #8a8a8a; padding: 32px 16px; font-size: 14px; }
+.ht-profile-composer { margin: 12px 16px 4px; border: 1px solid #ececec; border-radius: 14px; padding: 10px 12px; background: #fff; }
+.ht-profile-composer textarea { width: 100%; border: none; outline: none; resize: vertical; min-height: 56px; font-size: 15px; font-family: inherit; }
+.ht-profile-composer-row { display: flex; justify-content: flex-end; padding-top: 6px; }
+.ht-profile-moment { padding: 14px 16px; border-bottom: 1px solid #f5f5f5; }
+.ht-profile-moment-head { display: flex; align-items: center; gap: 10px; }
+.ht-profile-moment-avatar { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; background: #ece9ff; }
+.ht-profile-moment-avatar-fallback { width: 40px; height: 40px; border-radius: 50%; background: linear-gradient(135deg, #b3a6ff, #7b5cff); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 800; flex-shrink: 0; }
+
 }
+
+.ht-profile-moment-body { margin: 8px 0 4px 50px; font-size: 15px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
+.ht-profile-moment-meta { display: flex; gap: 6px; align-items: center; margin-left: 50px; font-size: 12px; color: #8a8a8a; }
+.ht-profile-pinned-badge { display: inline-flex; align-items: center; gap: 3px; background: #f4effe; color: #6a48e8; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px; }
+.ht-profile-moment-image { margin: 8px 0 4px 50px; max-width: 240px; border-radius: 12px; display: block; }
+.ht-profile-moment-actions { display: flex; gap: 8px; margin: 8px 0 0 50px; }
+.ht-profile-moment-action { border: none; background: none; cursor: pointer; font-size: 14px; color: #8a8a8a; display: inline-flex; gap: 5px; align-items: center; padding: 4px 6px; border-radius: 8px; font-family: inherit; }
+.ht-profile-moment-action:hover { background: #fafafa; color: #1a1a1a; }
+.ht-profile-moment-action.liked { color: #e0245e; }
+.ht-profile-moment-comment-form { display: flex; gap: 8px; margin: 8px 0 0 50px; }
+.ht-profile-moment-comment-form input { flex: 1; border: 1px solid #e5e5e5; border-radius: 999px; padding: 7px 12px; font-size: 14px; outline: none; font-family: inherit; }
+.ht-profile-moment-comment-form input:focus { border-color: #6a48e8; }
+.ht-profile-moment-comments { margin: 8px 0 0 50px; display: flex; flex-direction: column; gap: 6px; }
+.ht-profile-moment-comment { font-size: 13px; background: #fafafa; border-radius: 10px; padding: 6px 10px; }
+.ht-profile-moment-comment b { margin-right: 6px; }
+.ht-profile-stickybar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; gap: 10px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: rgba(255,255,255,.97); border-top: 1px solid #f0f0f0; box-shadow: 0 -4px 18px rgba(0,0,0,.05); }
+.ht-profile-stickybar > * { flex: 1; }
+.ht-profile-follow-btn { border: none; border-radius: 999px; padding: 13px 16px; font-size: 15px; font-weight: 700; cursor: pointer; background: #6a48e8; color: #fff; font-family: inherit; }
+.ht-profile-follow-btn:hover { background: #5b38d6; }
+.ht-profile-follow-btn.following { background: #f0edff; color: #6a48e8; }
+.ht-profile-follow-btn:disabled { opacity: .6; cursor: default; }
+.ht-profile-chat-btn { border: 1px solid #e5ddff; border-radius: 999px; padding: 13px 16px; font-size: 15px; font-weight: 700; cursor: pointer; background: #fff; color: #6a48e8; font-family: inherit; }
+.ht-profile-chat-btn:hover { background: #faf8ff; }
+.ht-profile-logout-btn { border: 1px solid #f3d9d9; border-radius: 999px; padding: 13px 16px; font-size: 15px; font-weight: 700; cursor: pointer; background: #fff; color: #d92d20; font-family: inherit; }
+.ht-profile-logout-btn:hover { background: #fff5f5; }
+.ht-profile-edit-btn { border: none; border-radius: 999px; padding: 13px 16px; font-size: 15px; font-weight: 700; cursor: pointer; background: #6a48e8; color: #fff; font-family: inherit; }
+.ht-profile-edit-btn:hover { background: #5b38d6; }
+.ht-profile-back-link { display: inline-flex; align-items: center; gap: 4px; margin: 14px 16px 0; border: none; background: none; color: #6a48e8; font-weight: 700; font-size: 14px; cursor: pointer; padding: 6px 0; font-family: inherit; }

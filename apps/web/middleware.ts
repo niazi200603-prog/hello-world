@@ -1,6 +1,7 @@
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 import { asPostAuthClient, getPostAuthDestination } from './lib/authRedirect';
+import { PERSISTENT_COOKIE_OPTIONS } from './lib/supabase-cookie-options';
 
 const PROTECTED_DASHBOARD = '/dashboard';
 const ONBOARDING = '/onboarding';
@@ -23,6 +24,7 @@ export async function middleware(request: NextRequest) {
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
+      cookieOptions: PERSISTENT_COOKIE_OPTIONS,
       cookies: {
         getAll() {
           return request.cookies.getAll();
@@ -47,6 +49,11 @@ export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const isDashboard = pathname === PROTECTED_DASHBOARD || pathname.startsWith(`${PROTECTED_DASHBOARD}/`);
   const isOnboarding = pathname === ONBOARDING || pathname.startsWith(`${ONBOARDING}/`);
+  const isProfile = pathname === '/profile' || pathname.startsWith('/profile/');
+  // Landing + auth entry pages: a user with a live (auto-refreshed) session
+  // is sent straight into the app so they never have to sign in again.
+  const isAuthEntryPage =
+    pathname === '/' || pathname === '/login' || pathname === '/signup';
 
   // Redirects must carry over any refreshed session cookies collected in
   // `setAll` above, otherwise the refreshed token is lost on the next hop.
@@ -61,21 +68,24 @@ export async function middleware(request: NextRequest) {
     return redirectResponse;
   };
 
-  if ((isDashboard || isOnboarding) && !user) {
+  if ((isDashboard || isOnboarding || isProfile) && !user) {
     return redirectPreservingCookies(LOGIN);
   }
 
-  if ((isDashboard || isOnboarding) && user) {
+  if ((isDashboard || isOnboarding || isAuthEntryPage || isProfile) && user) {
     const destination = await getPostAuthDestination(asPostAuthClient(supabase), user.id);
     const onboardingComplete = destination === PROTECTED_DASHBOARD;
 
-    if (isDashboard && !onboardingComplete) {
+    if (!onboardingComplete && (isDashboard || isAuthEntryPage)) {
       return redirectPreservingCookies(ONBOARDING);
     }
 
-    if (isOnboarding && onboardingComplete) {
+    if (onboardingComplete && (isOnboarding || isAuthEntryPage)) {
       return redirectPreservingCookies(PROTECTED_DASHBOARD);
     }
+    // /profile itself only requires a signed-in user (middleware already
+    // bounced anonymous visitors to /login above); incomplete-onboarding
+    // users without a profile row see a graceful placeholder on the page.
   }
 
   return response;

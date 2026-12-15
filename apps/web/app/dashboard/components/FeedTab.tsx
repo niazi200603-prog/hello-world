@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { CheckCircle2, Heart, MessageSquarePlus, Send, Sparkles, Volume2 } from 'lucide-react';
 import { SUPPORTED_LANGUAGES } from '@helloworld/shared';
 import { supabase } from '../../../lib/supabase';
@@ -161,10 +162,23 @@ export default function FeedTab({ currentUser, moments, onRefresh, onNotify }: P
                 }}
               >
                 <div className="person">
-                  <div className="avatar sm">{authorName[0]?.toUpperCase()}</div>
+                  {m.author_id ? (
+                    <Link href={`/profile/${m.author_id}`} aria-label={`View ${authorName}'s profile`}>
+                      <div className="avatar sm">{authorName[0]?.toUpperCase()}</div>
+                    </Link>
+                  ) : (
+                    <div className="avatar sm">{authorName[0]?.toUpperCase()}</div>
+                  )}
                   <div>
                     <b>
-                      {authorName} · {country.flag} {country.name}
+                      {m.author_id ? (
+                        <Link href={`/profile/${m.author_id}`} style={{ color: 'inherit', textDecoration: 'none' }}>
+                          {authorName}
+                        </Link>
+                      ) : (
+                        authorName
+                      )}{' '}
+                      · {country.flag} {country.name}
                     </b>
                     <small>
                       @{m.profiles?.username} · {timeAgo(m.created_at)}

@@ -25,6 +25,26 @@ export default function LoginPage() {
   const [otpError, setOtpError] = useState<string | null>(null);
   const [otpBusy, setOtpBusy] = useState(false);
 
+  // Persistent session: if a still-valid session already exists (the user
+  // simply reopened the browser / PWA instead of logging out), skip the form
+  // entirely and go straight to /dashboard or /onboarding. Middleware does
+  // the same server-side; this covers client-side navigation here too.
+  useEffect(() => {
+    if (!supabase) return;
+    let cancelled = false;
+    (async () => {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      if (cancelled || !session?.user) return;
+      const destination = await getPostAuthDestination(asPostAuthClient(supabase), session.user.id);
+      if (!cancelled) router.replace(destination);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [router]);
+
   // Show errors bounced back from /auth/callback (failed OAuth code exchange).
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);

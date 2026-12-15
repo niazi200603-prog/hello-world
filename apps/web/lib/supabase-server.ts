@@ -1,5 +1,6 @@
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { cookies } from 'next/headers';
+import { PERSISTENT_COOKIE_OPTIONS } from './supabase-cookie-options';
 
 /**
  * Server-side Supabase client (Route Handlers, Server Components).
@@ -14,6 +15,7 @@ export async function createClient() {
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
+      cookieOptions: PERSISTENT_COOKIE_OPTIONS,
       cookies: {
         getAll() {
           return cookieStore.getAll();

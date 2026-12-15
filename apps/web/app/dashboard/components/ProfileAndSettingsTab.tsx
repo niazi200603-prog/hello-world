@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import {
   ArrowLeftRight,
   Bell,
@@ -407,6 +408,8 @@ interface Props {
   onLogout?: () => Promise<void>;
   onRefresh: () => Promise<void>;
   onNotify: (msg: string, isError?: boolean) => void;
+  /** Deep-link target, e.g. /dashboard?tab=me&view=edit-profile from /profile. */
+  initialView?: MeView;
 }
 
 export default function ProfileAndSettingsTab({
@@ -430,8 +433,9 @@ export default function ProfileAndSettingsTab({
   onLogout,
   onRefresh,
   onNotify,
+  initialView,
 }: Props) {
-  const [view, setView] = useState<MeView>('me');
+  const [view, setView] = useState<MeView>(initialView ?? 'me');
   const [displayName, setDisplayName] = useState(currentUser.display_name);
   const [username, setUsername] = useState(currentUser.username);
   const [bio, setBio] = useState(currentUser.bio || '');
@@ -842,11 +846,17 @@ export default function ProfileAndSettingsTab({
               partners.slice(0, 12).map((p) => (
                 <div key={p.id} className="ht-edit-row">
                   <div className="ht-edit-row-left">
-                    <div className="ht-mini-avatar" style={{ width: 36, height: 36, marginLeft: 0 }}>
-                      {p.display_name.slice(0, 1).toUpperCase()}
-                    </div>
+                    <Link href={`/profile/${p.id}`} aria-label={`View ${p.display_name}'s profile`}>
+                      <div className="ht-mini-avatar" style={{ width: 36, height: 36, marginLeft: 0 }}>
+                        {p.display_name.slice(0, 1).toUpperCase()}
+                      </div>
+                    </Link>
                     <div>
-                      <div style={{ fontSize: 14, fontWeight: 700 }}>{p.display_name}</div>
+                      <div style={{ fontSize: 14, fontWeight: 700 }}>
+                        <Link href={`/profile/${p.id}`} style={{ color: 'inherit', textDecoration: 'none' }}>
+                          {p.display_name}
+                        </Link>
+                      </div>
                       <div style={{ fontSize: 12, color: '#8e8e98' }}>
                         @{p.username} · {getCountryInfo(p.country_code).flag}
                       </div>
@@ -2195,7 +2205,12 @@ export default function ProfileAndSettingsTab({
         </button>
       </div>
 
-      <div className="ht-me-profile-row" onClick={() => setView('edit-profile')}>
+      <Link
+        href={`/profile/${currentUser.id}`}
+        className="ht-me-profile-row"
+        style={{ textDecoration: 'none', color: 'inherit' }}
+        aria-label="View my profile"
+      >
         <div className="ht-me-avatar-lg">
           {ext.avatarUrl ? (
             <img src={ext.avatarUrl} alt={displayName} />
@@ -2266,7 +2281,7 @@ export default function ProfileAndSettingsTab({
         </div>
 
         <ChevronRight size={20} color="#8e8e98" />
-      </div>
+      </Link>
 
       <div className="ht-me-stats-grid">
         <div

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import {
   Camera,
   Check,
@@ -1085,10 +1086,22 @@ export default function MessagesTab({
                   if (e.key === 'Enter' || e.key === ' ') onSelectConv(conv.id);
                 }}
               >
-                <div className="ht-avatar-wrap">
-                  <div className="ht-avatar-circle">{initial}</div>
-                  <span className="ht-flag-badge">{country.flag}</span>
-                </div>
+                {conv.partner?.id ? (
+                  <Link
+                    href={`/profile/${conv.partner.id}`}
+                    className="ht-avatar-wrap"
+                    onClick={(e) => e.stopPropagation()}
+                    aria-label={`View ${partnerName}'s profile`}
+                  >
+                    <div className="ht-avatar-circle">{initial}</div>
+                    <span className="ht-flag-badge">{country.flag}</span>
+                  </Link>
+                ) : (
+                  <div className="ht-avatar-wrap">
+                    <div className="ht-avatar-circle">{initial}</div>
+                    <span className="ht-flag-badge">{country.flag}</span>
+                  </div>
+                )}
 
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div
@@ -1264,6 +1277,21 @@ export default function MessagesTab({
             <ChevronLeft size={24} />
           </button>
 
+          {activeConversation.partner?.id ? (
+            <Link
+              href={`/profile/${activeConversation.partner.id}`}
+              className="ht-avatar-wrap"
+              aria-label={`View ${partnerName}'s profile`}
+            >
+              <div className="ht-msg-avatar-circle">{partnerInitial}</div>
+              <span className="ht-flag-badge">{partnerCountry.flag}</span>
+            </Link>
+          ) : (
+            <div className="ht-avatar-wrap">
+              <div className="ht-msg-avatar-circle">{partnerInitial}</div>
+              <span className="ht-flag-badge">{partnerCountry.flag}</span>
+            </div>
+          )}
           <div style={{ minWidth: 0 }}>
             <div
               style={{
@@ -1276,7 +1304,16 @@ export default function MessagesTab({
                 lineHeight: 1.25,
               }}
             >
-              {partnerName}
+              {activeConversation.partner?.id ? (
+                <Link
+                  href={`/profile/${activeConversation.partner.id}`}
+                  style={{ color: 'inherit', textDecoration: 'none' }}
+                >
+                  {partnerName}
+                </Link>
+              ) : (
+                partnerName
+              )}
             </div>
             <div
               style={{

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import {
   ArrowLeftRight,
   Check,
@@ -450,7 +451,14 @@ export default function DiscoverTab({
               <div key={req.id} className="ht-connect-request-item">
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontSize: 13, fontWeight: 700, color: '#f5f7ff' }}>
-                    {req.sender?.display_name || 'Learner'} {country.flag}
+                    {req.sender_id ? (
+                      <Link href={`/profile/${req.sender_id}`} style={{ color: 'inherit', textDecoration: 'none' }}>
+                        {req.sender?.display_name || 'Learner'}
+                      </Link>
+                    ) : (
+                      req.sender?.display_name || 'Learner'
+                    )}{' '}
+                    {country.flag}
                   </div>
                   <div style={{ fontSize: 11.5, color: '#a1a1aa' }}>
                     @{req.sender?.username} · &ldquo;{req.intro_message}&rdquo;
@@ -534,10 +542,11 @@ export default function DiscoverTab({
 
             return (
               <article key={partner.id} className="ht-partner-row">
-                <div
+                <Link
+                  href={`/profile/${partner.id}`}
                   className="ht-partner-left"
-                  onClick={() => setDetailPartner(partner)}
-                  style={{ cursor: 'pointer' }}
+                  style={{ cursor: 'pointer', textDecoration: 'none' }}
+                  aria-label={`View ${partner.display_name}'s profile`}
                 >
                   <div className="ht-partner-avatar-wrap">
                     <div className="ht-partner-avatar">
@@ -549,12 +558,13 @@ export default function DiscoverTab({
                     <span className="ht-active-dot" />
                     Active now
                   </span>
-                </div>
+                </Link>
 
-                <div
+                <Link
+                  href={`/profile/${partner.id}`}
                   className="ht-partner-center"
-                  onClick={() => setDetailPartner(partner)}
-                  style={{ cursor: 'pointer' }}
+                  style={{ cursor: 'pointer', textDecoration: 'none' }}
+                  aria-label={`View ${partner.display_name}'s profile`}
                 >
                   <div className="ht-partner-name-row">
                     <span className="ht-partner-name">{partner.display_name}</span>
@@ -602,9 +612,9 @@ export default function DiscoverTab({
                     <span className="ht-status-pill">Similar age range</span>
                     {isMutual && <span className="ht-status-pill mutual">Mutual Match</span>}
                   </div>
-                </div>
+                </Link>
 
-                <div className="ht-partner-right">
+                <div className="ht-partner-right" style={{ gap: 6 }}>
                   <button
                     type="button"
                     className="ht-wave-btn"
@@ -615,6 +625,16 @@ export default function DiscoverTab({
                   >
                     <Hand size={14} />
                     <span>Wave</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="ht-wave-btn"
+                    onClick={() => setDetailPartner(partner)}
+                    aria-label={`View ${partner.display_name}'s details and safety options`}
+                    title="Details, report & block"
+                    style={{ padding: '6px 8px' }}
+                  >
+                    <ShieldBan size={14} />
                   </button>
                 </div>
               </article>
@@ -637,14 +657,14 @@ export default function DiscoverTab({
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <div className="ht-partner-avatar-wrap">
+                <Link href={`/profile/${detailPartner.id}`} className="ht-partner-avatar-wrap" aria-label={`View ${detailPartner.display_name}'s profile`}>
                   <div className="ht-partner-avatar">
                     {detailPartner.display_name.slice(0, 1).toUpperCase()}
                   </div>
                   <span className="ht-partner-flag">
                     {getCountryInfo(detailPartner.country_code).flag}
                   </span>
-                </div>
+                </Link>
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                     <b style={{ fontSize: 16 }}>{detailPartner.display_name}</b>

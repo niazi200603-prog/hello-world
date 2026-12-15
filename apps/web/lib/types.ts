@@ -86,7 +86,10 @@ export interface MomentRow {
   body: string;
   visibility: 'public' | 'followers';
   created_at: string;
+  is_pinned?: boolean;
+  image_url?: string | null;
   profiles?: {
+    id?: string;
     display_name: string;
     username: string;
     country_code: string | null;
@@ -117,6 +120,32 @@ export interface UserSettingsRow {
   read_receipts: boolean;
   allow_messages_from: 'everyone' | 'followers' | 'nobody';
   theme: 'light' | 'dark' | 'system';
+}
+
+/** Row served by the /profile/[id] page (profiles + joined languages/interests). */
+export interface PublicProfileRow {
+  id: string;
+  username: string;
+  display_name: string;
+  bio: string | null;
+  country_code: string | null;
+  birth_date: string | null;
+  membership: 'free' | 'vip';
+  is_admin?: boolean;
+  created_at: string | null;
+  gender?: string | null;
+  city?: string | null;
+  headline?: string | null;
+  avatar_url?: string | null;
+  photo_url?: string | null;
+  profile_photo_url?: string | null;
+  avatar_path?: string | null;
+  native_language?: string | null;
+  target_language?: string | null;
+  learning_language?: string | null;
+  proficiency_level?: number | null;
+  user_languages?: UserLanguageRow[] | null;
+  user_interests?: { interest_id: string; interests?: { name: string } | null }[] | null;
 }
 
 export interface ReportRow {

@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Camera, Check, ChevronLeft, Facebook, Mail, Search, X } from 'lucide-react';
@@ -79,6 +79,26 @@ export default function SignupPage() {
   const [langSearch, setLangSearch] = useState('');
   const [finishing, setFinishing] = useState(false);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Persistent session: an already signed-in user (returning after closing
+  // the browser / PWA without logging out) is routed straight to /dashboard
+  // or /onboarding instead of seeing the sign-up sheet again. Middleware
+  // does the same server-side; this covers client-side navigation here too.
+  useEffect(() => {
+    if (!supabase) return;
+    let cancelled = false;
+    (async () => {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      if (cancelled || !session?.user) return;
+      const destination = await getPostAuthDestination(asPostAuthClient(supabase), session.user.id);
+      if (!cancelled) router.replace(destination);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [router]);
 
   async function handleSignupNext(e: React.FormEvent) {
     e.preventDefault();

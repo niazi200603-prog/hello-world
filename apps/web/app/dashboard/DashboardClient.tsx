@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   BookOpen,
   CheckCircle2,
@@ -61,6 +61,7 @@ interface LiveRoomPreview {
 
 export default function DashboardClient() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [activeTab, setActiveTab] = useState<BottomTabKey>('talks');
   const [talkFilter, setTalkFilter] = useState<'all' | 'online' | 'unread' | 'myturn'>('all');
   const [talkSearch, setTalkSearch] = useState('');
@@ -324,6 +325,45 @@ export default function DashboardClient() {
     loadWorkspaceData();
   }, [loadWorkspaceData]);
 
+  // Open a specific conversation when arriving with ?conv=<id> (e.g. from
+  // the Chat button on /profile/[id]).
+  useEffect(() => {
+    const convId = searchParams?.get('conv');
+    if (convId && conversations.some((c) => c.id === convId)) {
+      setActiveConvId(convId);
+      setActiveTab('talks');
+    }
+  }, [searchParams, conversations]);
+
+  // Deep links from /profile: ?tab=me&view=edit-profile lands on the editor.
+  const initialMeView =
+    searchParams?.get('view') === 'edit-profile' ? ('edit-profile' as const) : undefined;
+  useEffect(() => {
+    if (initialMeView) {
+      setActiveTab('me');
+      setMeSubTab('profile');
+    }
+  }, [initialMeView]);
+
+  // Record today's daily check-in (best-effort) so profile streaks stay fresh.
+  useEffect(() => {
+    if (!supabase || !profile?.id) return;
+    const key = `hw_activity_${profile.id}`;
+    const today = new Date().toISOString().slice(0, 10);
+    try {
+      if (window.localStorage.getItem(key) === today) return;
+      window.localStorage.setItem(key, today);
+    } catch {
+      // Ignore storage errors — the insert below is idempotent anyway.
+    }
+    void supabase
+      .from('daily_activity')
+      .upsert(
+        { user_id: profile.id, activity_date: today },
+        { onConflict: 'user_id,activity_date', ignoreDuplicates: true }
+      );
+  }, [profile?.id]);
+
   useEffect(() => {
     if (!supabase || !profile?.id || typeof window === 'undefined') return;
     const presenceKey = `hw_last_seen_ping_${profile.id}`;
@@ -385,7 +425,13 @@ export default function DashboardClient() {
 
   async function handleLogout() {
     if (supabase) await supabase.auth.signOut();
-    router.push('/');
+    // Clear in-client state so no stale profile/session data lingers in this
+    // tab, then land on /login. Cookies are removed by signOut above, so the
+    // /login page (and middleware) will not bounce the user back in.
+    setProfile(null);
+    setConversations([]);
+    setActiveConvId(null);
+    router.replace('/login');
     router.refresh();
   }
 
@@ -605,7 +651,12 @@ export default function DashboardClient() {
             }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-              <b style={{ color: 'var(--text)' }}>{profile.display_name}</b>
+              <Link
+                href={`/profile/${profile.id}`}
+                style={{ color: 'var(--text)', textDecoration: 'none', fontWeight: 700 }}
+              >
+                {profile.display_name}
+              </Link>
               <span>{country.flag}</span>
             </div>
             <div style={{ marginBottom: 8 }}>
@@ -901,6 +952,8 @@ export default function DashboardClient() {
 
               {meSubTab === 'profile' ? (
                 <ProfileAndSettingsTab
+                  key={initialMeView ?? 'me'}
+                  initialView={initialMeView}
                   currentUser={profile}
                   userEmail={userEmail}
                   userLanguages={userLanguages}
