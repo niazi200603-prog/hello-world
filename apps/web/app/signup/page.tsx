@@ -3,7 +3,7 @@
 import { useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Camera, Check, ChevronLeft, Mail, Search, X } from 'lucide-react';
+import { Camera, Check, ChevronLeft, Facebook, Mail, Search, X } from 'lucide-react';
 import {
   SUPPORTED_COUNTRIES,
   SUPPORTED_LANGUAGES,
@@ -110,6 +110,16 @@ export default function SignupPage() {
     if (error) setErrorMsg(error.message);
   }
 
+  async function handleFacebookSignup() {
+    if (!supabase) return;
+    setErrorMsg(null);
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'facebook',
+      options: { redirectTo: `${window.location.origin}/onboarding` },
+    });
+    if (error) setErrorMsg(error.message);
+  }
+
   async function handlePhotoUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -194,7 +204,12 @@ export default function SignupPage() {
     return (
       <main
         className="hw-welcome-shell"
-        style={{ justifyContent: 'flex-end', padding: 0, background: '#121216' }}
+        style={{
+          justifyContent: 'flex-end',
+          padding: 0,
+          background:
+            'radial-gradient(120% 80% at 50% 0%, #4c1d95 0%, #2e1065 42%, #1a0633 78%, #12061f 100%)',
+        }}
       >
         <div
           style={{
@@ -268,6 +283,23 @@ export default function SignupPage() {
               <Mail size={16} /> Sign in with Google
             </button>
 
+            <button
+              type="button"
+              className="btn"
+              style={{
+                width: '100%',
+                height: 46,
+                borderRadius: 999,
+                background: '#1877f2',
+                borderColor: 'rgba(255,255,255,0.1)',
+                color: '#ffffff',
+                marginTop: 12,
+              }}
+              onClick={handleFacebookSignup}
+            >
+              <Facebook size={16} /> Continue with Facebook
+            </button>
+
             <p
               style={{
                 margin: '16px 0 0',
@@ -298,7 +330,13 @@ export default function SignupPage() {
   );
 
   return (
-    <main className="hw-onboard-shell">
+    <main
+      className="hw-onboard-shell"
+      style={{
+        background:
+          'radial-gradient(120% 80% at 50% 0%, #4c1d95 0%, #2e1065 42%, #1a0633 78%, #12061f 100%)',
+      }}
+    >
       {/* Top Back + Progress Bar */}
       <div
         style={{

@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ChevronLeft, Mail, X } from 'lucide-react';
+import { ChevronLeft, Facebook, Mail, X } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import BrandLogo from '../components/BrandLogo';
 
@@ -30,12 +30,12 @@ export default function LoginPage() {
     setErrorMsg(null);
     setLoading(true);
     try {
-      const cleanId = identifier.trim().replace(/^@/, '');
-      if (!cleanId.includes('@')) {
+      const cleanEmail = identifier.trim().toLowerCase();
+      if (!cleanEmail.includes('@')) {
         throw new Error('Please enter your email address to log in.');
       }
       const { error } = await supabase.auth.signInWithPassword({
-        email: cleanId,
+        email: cleanEmail,
         password,
       });
       if (error) throw error;
@@ -60,6 +60,18 @@ export default function LoginPage() {
     if (error) setErrorMsg(error.message);
   }
 
+  async function handleFacebookLogin() {
+    if (!supabase) return;
+    setErrorMsg(null);
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'facebook',
+      options: {
+        redirectTo: `${window.location.origin}/onboarding`,
+      },
+    });
+    if (error) setErrorMsg(error.message);
+  }
+
   async function handleSendOtp(e: React.FormEvent) {
     e.preventDefault();
     if (!supabase || !otpEmail.trim()) return;
@@ -67,9 +79,8 @@ export default function LoginPage() {
     setOtpStatus(null);
     setOtpBusy(true);
     try {
-      const { error } = await supabase.auth.signInWithOtp({
-        email: otpEmail.trim(),
-        options: { shouldCreateUser: false },
+      const { error } = await supabase.auth.resetPasswordForEmail(otpEmail.trim(), {
+        redirectTo: `${window.location.origin}/login`,
       });
       if (error) throw error;
       setOtpStatus('6-digit verification code sent to your Gmail!');
@@ -86,21 +97,18 @@ export default function LoginPage() {
     if (!supabase || !otpCode.trim()) return;
     setOtpError(null);
     setOtpStatus(null);
+    const code = otpCode.trim();
+    if (!/^\d{6}$/.test(code)) {
+      setOtpError('Please enter the 6-digit code sent to your email.');
+      return;
+    }
     setOtpBusy(true);
     try {
-      let { error } = await supabase.auth.verifyOtp({
+      const { error } = await supabase.auth.verifyOtp({
         email: otpEmail.trim(),
-        token: otpCode.trim(),
-        type: 'email',
+        token: code,
+        type: 'recovery',
       });
-      if (error) {
-        const rec = await supabase.auth.verifyOtp({
-          email: otpEmail.trim(),
-          token: otpCode.trim(),
-          type: 'recovery',
-        });
-        error = rec.error;
-      }
       if (error) throw error;
       setOtpStatus('Code verified! Set your new password below.');
       setOtpStep('new-password');
@@ -132,7 +140,14 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="hw-onboard-shell" style={{ justifyContent: 'space-between' }}>
+    <main
+      className="hw-onboard-shell"
+      style={{
+        justifyContent: 'space-between',
+        background:
+          'radial-gradient(120% 80% at 50% 0%, #4c1d95 0%, #2e1065 42%, #1a0633 78%, #12061f 100%)',
+      }}
+    >
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <Link href="/" className="ht-header-icon-btn" aria-label="Back to welcome">
           <ChevronLeft size={24} />
@@ -156,14 +171,16 @@ export default function LoginPage() {
 
         <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <input
-            type="text"
-            placeholder="Email or @handle"
+            type="email"
+            autoComplete="email"
+            placeholder="Email"
             value={identifier}
             onChange={(e) => setIdentifier(e.target.value)}
             required
           />
           <input
             type="password"
+            autoComplete="current-password"
             placeholder="Password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
@@ -178,6 +195,7 @@ export default function LoginPage() {
                 setOtpStep('email');
                 setOtpError(null);
                 setOtpStatus(null);
+                if (identifier.trim().includes('@')) setOtpEmail(identifier.trim());
               }}
               style={{
                 border: 'none',
@@ -215,6 +233,23 @@ export default function LoginPage() {
           onClick={handleGoogleLogin}
         >
           <Mail size={16} /> Sign in with Google
+        </button>
+
+        <button
+          type="button"
+          className="btn"
+          style={{
+            width: '100%',
+            height: 46,
+            borderRadius: 999,
+            background: '#1877f2',
+            borderColor: 'rgba(255,255,255,0.12)',
+            color: '#ffffff',
+            marginTop: 12,
+          }}
+          onClick={handleFacebookLogin}
+        >
+          <Facebook size={16} /> Continue with Facebook
         </button>
 
         <p style={{ textAlign: 'center', marginTop: 20, fontSize: 13.5, color: '#8e8e98' }}>
@@ -266,6 +301,7 @@ export default function LoginPage() {
                 </p>
                 <input
                   type="email"
+                  autoComplete="email"
                   placeholder="yourname@gmail.com"
                   value={otpEmail}
                   onChange={(e) => setOtpEmail(e.target.value)}
@@ -285,10 +321,11 @@ export default function LoginPage() {
                 <input
                   type="text"
                   inputMode="numeric"
+                  autoComplete="one-time-code"
                   maxLength={6}
                   placeholder="123456"
                   value={otpCode}
-                  onChange={(e) => setOtpCode(e.target.value)}
+                  onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
                   required
                 />
                 <button type="submit" className="hw-primary-pill-btn" disabled={otpBusy}>

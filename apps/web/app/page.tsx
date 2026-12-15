@@ -54,7 +54,8 @@ export default function HomePage() {
       <main
         style={{
           minHeight: '100dvh',
-          background: '#121216',
+          background:
+            'radial-gradient(120% 90% at 50% 0%, #4c1d95 0%, #2e1065 45%, #1a0633 78%, #12061f 100%)',
           color: '#f5f7ff',
           display: 'flex',
           flexDirection: 'column',
@@ -74,11 +75,19 @@ export default function HomePage() {
   const activeLang = UI_LANGS.find((l) => l.code === uiLangCode) || UI_LANGS[0];
 
   return (
-    <main className="hw-welcome-shell">
+    <main
+      className="hw-welcome-shell"
+      style={{
+        background:
+          'radial-gradient(120% 80% at 50% 0%, #4c1d95 0%, #2e1065 42%, #1a0633 78%, #12061f 100%)',
+      }}
+    >
       {/* Top-right language selector */}
       <div style={{ display: 'flex', justifyContent: 'flex-end', position: 'relative' }}>
         <button
           type="button"
+          aria-label="Select UI language"
+          aria-expanded={langMenuOpen}
           onClick={() => setLangMenuOpen((prev) => !prev)}
           style={{
             display: 'inline-flex',
@@ -130,9 +139,9 @@ export default function HomePage() {
           padding: '20px 0',
         }}
       >
-        {FLOATING_BUBBLES.map((b) => (
+        {FLOATING_BUBBLES.map((b, i) => (
           <div key={b.text} style={{ display: 'flex', justifyContent: b.align }}>
-            <div className="hw-floating-bubble">
+            <div className="hw-floating-bubble" style={{ animationDelay: `${i * 0.45}s` }}>
               <div style={{ position: 'relative', width: 32, height: 32 }}>
                 <div
                   style={{
