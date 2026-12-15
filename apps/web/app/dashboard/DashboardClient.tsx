@@ -66,7 +66,8 @@ export default function DashboardClient() {
   const [talkSearch, setTalkSearch] = useState('');
   const [voiceLiveSubTab, setVoiceLiveSubTab] = useState<'voice' | 'stream'>('voice');
   const [meSubTab, setMeSubTab] = useState<'profile' | 'vocab'>('profile');
-  const [isEditingProfile, setIsEditingProfile] = useState(false);
+  const [isMeSubView, setIsMeSubView] = useState(false);
+  const [userEmail, setUserEmail] = useState('');
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState<{ text: string; isError: boolean } | null>(null);
@@ -141,6 +142,7 @@ export default function DashboardClient() {
       router.replace('/login');
       return;
     }
+    setUserEmail(user.email || '');
 
     const { data: profData, error: profErr } = await supabase
       .from('profiles')
@@ -429,7 +431,7 @@ export default function DashboardClient() {
       className={`app-shell${isThreadOpen ? ' ht-chat-open' : ''}${
         isConnectOpen ? ' ht-connect-open' : ''
       }${isMeOpen ? ' ht-me-open' : ''}${
-        isMeOpen && isEditingProfile ? ' ht-edit-profile-open' : ''
+        isMeOpen && isMeSubView ? ' ht-edit-profile-open' : ''
       }`}
     >
       <header className="ht-topbar">
@@ -907,6 +909,7 @@ export default function DashboardClient() {
               {meSubTab === 'profile' ? (
                 <ProfileAndSettingsTab
                   currentUser={profile}
+                  userEmail={userEmail}
                   userLanguages={userLanguages}
                   allInterests={allInterests}
                   selectedInterestIds={selectedInterestIds}
@@ -914,10 +917,14 @@ export default function DashboardClient() {
                   reports={reports}
                   momentsCount={moments.filter((m) => m.author_id === profile.id).length}
                   partners={partners}
-                  isEditingProfile={isEditingProfile}
-                  onSetEditingProfile={setIsEditingProfile}
+                  theme={theme}
+                  onChangeTheme={setTheme}
+                  onSubViewChange={setIsMeSubView}
                   onOpenMoments={() => setActiveTab('moments')}
                   onOpenLearn={() => setMeSubTab('vocab')}
+                  onOpenConnect={() => setActiveTab('connect')}
+                  onOpenVoiceLive={() => setActiveTab('voicelive')}
+                  onOpenTalks={() => setActiveTab('talks')}
                   onLogout={handleLogout}
                   onRefresh={loadWorkspaceData}
                   onNotify={notify}

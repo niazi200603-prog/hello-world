@@ -1947,6 +1947,94 @@ button {
   font-weight: 900;
 }
 
+/* ===== Full-Screen Settings & Sub-Views ===== */
+.ht-subview-shell {
+  background: #121216;
+  color: #f5f7ff;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 18px;
+  overflow: hidden;
+  min-height: 520px;
+  display: flex;
+  flex-direction: column;
+}
+
+.ht-subview-header {
+  display: grid;
+  grid-template-columns: 40px 1fr 40px;
+  align-items: center;
+  padding: calc(10px + env(safe-area-inset-top, 0px)) 10px 10px;
+  background: #121216;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  flex-shrink: 0;
+}
+
+.ht-subview-title {
+  margin: 0;
+  font-size: 16.5px;
+  font-weight: 800;
+  text-align: center;
+  color: #f5f7ff;
+}
+
+.ht-subview-body {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  flex: 1;
+  overflow-y: auto;
+}
+
+.ht-switch {
+  position: relative;
+  width: 44px;
+  height: 24px;
+  border-radius: 999px;
+  border: none;
+  background: #33333d;
+  padding: 0;
+  flex-shrink: 0;
+  transition: background 0.18s ease;
+}
+
+.ht-switch.on {
+  background: #7c5cff;
+}
+
+.ht-switch-knob {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #ffffff;
+  transition: transform 0.18s ease;
+}
+
+.ht-switch.on .ht-switch-knob {
+  transform: translateX(20px);
+}
+
+.ht-settings-note {
+  margin: 6px 4px 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #8e8e98;
+}
+
+.ht-danger-btn {
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  background: rgba(239, 68, 68, 0.1);
+  color: #f87171;
+  font-size: 14px;
+  font-weight: 700;
+}
+
 /* ===== Mobile Bottom Navigation Bar (iPhone + Android Safe Area) ===== */
 .ht-bottom-bar {
   position: fixed;
@@ -2104,7 +2192,8 @@ button {
     display: none !important;
   }
 
-  .app-shell.ht-edit-profile-open .ht-edit-shell {
+  .app-shell.ht-edit-profile-open .ht-edit-shell,
+  .app-shell.ht-edit-profile-open .ht-subview-shell {
     border: none;
     border-radius: 0;
     min-height: 100dvh;

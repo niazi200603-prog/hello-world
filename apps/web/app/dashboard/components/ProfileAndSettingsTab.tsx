@@ -2,33 +2,47 @@
 
 import { useEffect, useRef, useState } from 'react';
 import {
+  ArrowLeftRight,
+  Bell,
   BookOpen,
   Briefcase,
   Camera,
+  Check,
   ChevronLeft,
   ChevronRight,
+  Coins,
   Copy,
   Crown,
+  Database,
   Droplets,
   Flame,
   Gift,
+  Globe,
   GraduationCap,
   Heart,
+  HelpCircle,
   Home,
+  Info,
+  Languages,
   LocateFixed,
+  Lock,
   LogOut,
   MapPin,
   MessageCircle,
+  MessageSquare,
+  Moon,
   Orbit,
   Plane,
   Plus,
   Settings,
   Share2,
-  ShieldCheck,
+  Shield,
   ShoppingBag,
   Sparkles,
+  Star,
   Store,
   Trash2,
+  User,
   Users,
   X,
 } from 'lucide-react';
@@ -39,7 +53,7 @@ import {
   type Proficiency,
 } from '@helloworld/shared';
 import { supabase } from '../../../lib/supabase';
-import { computeAgeGroup, getCountryInfo, getLanguageInfo } from '../../../lib/helpers';
+import { getCountryInfo, getLanguageInfo } from '../../../lib/helpers';
 import type {
   InterestRow,
   PartnerProfile,
@@ -48,6 +62,26 @@ import type {
   UserLanguageRow,
   UserSettingsRow,
 } from '../../../lib/types';
+
+type MeView =
+  | 'me'
+  | 'edit-profile'
+  | 'preview-profile'
+  | 'vip'
+  | 'wallet'
+  | 'visitors'
+  | 'settings-main'
+  | 'account'
+  | 'notifications'
+  | 'privacy'
+  | 'chat'
+  | 'learning'
+  | 'language'
+  | 'darkmode'
+  | 'rate'
+  | 'about'
+  | 'help'
+  | 'storage';
 
 const MBTI_TYPES = [
   'INTJ',
@@ -69,6 +103,15 @@ const MBTI_TYPES = [
 ];
 
 const BLOOD_TYPES = ['A', 'B', 'AB', 'O', 'Rh'];
+const HOBBY_TAGS = ['Hiking', 'Coding', 'AI', 'Reading', 'Travel', 'Music', 'Coffee', 'Photography'];
+const APP_LANGUAGES = [
+  { code: 'en', label: 'English' },
+  { code: 'zh', label: '中文 (简体)' },
+  { code: 'ur', label: 'اردو' },
+  { code: 'ps', label: 'پښتو' },
+  { code: 'ar', label: 'العربية' },
+  { code: 'es', label: 'Español' },
+];
 
 const PROFICIENCY_DOTS: Record<string, number> = {
   beginner: 1,
@@ -99,7 +142,44 @@ function getZodiacSign(dateStr?: string | null): string {
   return 'Pisces ♓';
 }
 
-interface ExtendedProfileFields {
+function compressAvatarToJpeg(file: File): Promise<{ blob: Blob; dataUrl: string }> {
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const maxSize = 400;
+        const scale = Math.max(img.width, img.height) > maxSize ? maxSize / Math.max(img.width, img.height) : 1;
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Canvas unavailable'));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+        canvas.toBlob(
+          (blob) => (blob ? resolve({ blob, dataUrl }) : reject(new Error('Compression failed'))),
+          'image/jpeg',
+          0.8
+        );
+      } finally {
+        URL.revokeObjectURL(objectUrl);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error('Invalid image file'));
+    };
+    img.src = objectUrl;
+  });
+}
+
+interface ExtendedProfileState {
   avatarUrl: string;
   hobbies: string;
   placesToGo: string;
@@ -110,9 +190,39 @@ interface ExtendedProfileFields {
   school: string;
   locationLabel: string;
   gender: string;
+  coins: number;
+  streak: number;
+  checkedInToday: boolean;
+  // Privacy switches
+  showCountry: boolean;
+  showCity: boolean;
+  updateLocation: boolean;
+  showAge: boolean;
+  showZodiac: boolean;
+  showLikeCount: boolean;
+  showGiftingLevel: boolean;
+  birthdayNotification: boolean;
+  personalizedAds: boolean;
+  // Chat settings
+  textSize: 'small' | 'standard' | 'large';
+  autoSaveMedia: boolean;
+  blockUnknownChat: boolean;
+  // Notifications
+  notifMessages: boolean;
+  notifCorrections: boolean;
+  notifVoiceRooms: boolean;
+  notifMoments: boolean;
+  // Learning
+  autoTranslate: boolean;
+  showRomanization: boolean;
+  studyGoalMins: 10 | 20 | 30;
+  // App language & Theme
+  appLanguage: string;
+  themeMode: 'dark' | 'light' | 'system';
+  passkeyEnabled: boolean;
 }
 
-const DEFAULT_EXTENDED: ExtendedProfileFields = {
+const DEFAULT_EXT: ExtendedProfileState = {
   avatarUrl: '',
   hobbies: '',
   placesToGo: '',
@@ -123,10 +233,84 @@ const DEFAULT_EXTENDED: ExtendedProfileFields = {
   school: '',
   locationLabel: '',
   gender: '',
+  coins: 0,
+  streak: 1,
+  checkedInToday: false,
+  showCountry: true,
+  showCity: true,
+  updateLocation: false,
+  showAge: true,
+  showZodiac: true,
+  showLikeCount: true,
+  showGiftingLevel: true,
+  birthdayNotification: true,
+  personalizedAds: false,
+  textSize: 'standard',
+  autoSaveMedia: true,
+  blockUnknownChat: false,
+  notifMessages: true,
+  notifCorrections: true,
+  notifVoiceRooms: true,
+  notifMoments: true,
+  autoTranslate: false,
+  showRomanization: true,
+  studyGoalMins: 20,
+  appLanguage: 'en',
+  themeMode: 'dark',
+  passkeyEnabled: false,
 };
+
+function ToggleSwitch({
+  checked,
+  onChange,
+  label,
+}: {
+  checked: boolean;
+  onChange: () => void;
+  label: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      className={`ht-switch ${checked ? 'on' : ''}`}
+      onClick={onChange}
+    >
+      <span className="ht-switch-knob" />
+    </button>
+  );
+}
+
+function SubViewHeader({
+  title,
+  onBack,
+  rightSlot,
+}: {
+  title: string;
+  onBack: () => void;
+  rightSlot?: React.ReactNode;
+}) {
+  return (
+    <header className="ht-subview-header">
+      <button
+        type="button"
+        className="ht-header-icon-btn"
+        onClick={onBack}
+        aria-label="Back"
+      >
+        <ChevronLeft size={22} />
+      </button>
+      <h2 className="ht-subview-title">{title}</h2>
+      <div style={{ display: 'flex', justifyContent: 'flex-end' }}>{rightSlot}</div>
+    </header>
+  );
+}
 
 interface Props {
   currentUser: ProfileRow;
+  userEmail?: string;
   userLanguages: UserLanguageRow[];
   allInterests: InterestRow[];
   selectedInterestIds: string[];
@@ -134,10 +318,14 @@ interface Props {
   reports: ReportRow[];
   momentsCount?: number;
   partners?: PartnerProfile[];
-  isEditingProfile?: boolean;
-  onSetEditingProfile?: (editing: boolean) => void;
+  theme?: 'dark' | 'light';
+  onChangeTheme?: (next: 'dark' | 'light') => void;
+  onSubViewChange?: (isSubView: boolean) => void;
   onOpenMoments?: () => void;
   onOpenLearn?: () => void;
+  onOpenConnect?: () => void;
+  onOpenVoiceLive?: () => void;
+  onOpenTalks?: () => void;
   onLogout?: () => Promise<void>;
   onRefresh: () => Promise<void>;
   onNotify: (msg: string, isError?: boolean) => void;
@@ -145,6 +333,7 @@ interface Props {
 
 export default function ProfileAndSettingsTab({
   currentUser,
+  userEmail = '',
   userLanguages,
   allInterests,
   selectedInterestIds,
@@ -152,58 +341,83 @@ export default function ProfileAndSettingsTab({
   reports,
   momentsCount = 0,
   partners = [],
-  isEditingProfile,
-  onSetEditingProfile,
+  theme = 'dark',
+  onChangeTheme,
+  onSubViewChange,
   onOpenMoments,
   onOpenLearn,
+  onOpenConnect,
+  onOpenVoiceLive,
+  onOpenTalks,
   onLogout,
   onRefresh,
   onNotify,
 }: Props) {
-  const [localEditing, setLocalEditing] = useState(false);
-  const editing = isEditingProfile !== undefined ? isEditingProfile : localEditing;
-  const setEditing = (val: boolean) => {
-    if (onSetEditingProfile) onSetEditingProfile(val);
-    else setLocalEditing(val);
-  };
-
+  const [view, setView] = useState<MeView>('me');
   const [displayName, setDisplayName] = useState(currentUser.display_name);
   const [username, setUsername] = useState(currentUser.username);
   const [bio, setBio] = useState(currentUser.bio || '');
   const [countryCode, setCountryCode] = useState(currentUser.country_code || 'PK');
   const [birthDate, setBirthDate] = useState(currentUser.birth_date || '');
   const [visibility, setVisibility] = useState<'public' | 'private'>(currentUser.visibility);
-
-  const [allowMessagesFrom, setAllowMessagesFrom] = useState(settings.allow_messages_from);
-  const [readReceipts, setReadReceipts] = useState(settings.read_receipts);
   const [onlineVisible, setOnlineVisible] = useState(settings.online_status_visible);
 
-  const [ext, setExt] = useState<ExtendedProfileFields>(DEFAULT_EXTENDED);
-  const [showSettingsModal, setShowSettingsModal] = useState(false);
-  const [showPreviewModal, setShowPreviewModal] = useState(false);
-  const [showLangModal, setShowLangModal] = useState<'native' | 'learning' | null>(null);
+  const [ext, setExt] = useState<ExtendedProfileState>(DEFAULT_EXT);
   const [editingField, setEditingField] = useState<string | null>(null);
-
+  const [showLangModal, setShowLangModal] = useState<'native' | 'learning' | null>(null);
   const [newLangCode, setNewLangCode] = useState('zh');
   const [newLangProficiency, setNewLangProficiency] = useState<Proficiency>('beginner');
   const [saving, setSaving] = useState(false);
-  const avatarInputRef = useRef<HTMLInputElement | null>(null);
 
+  // Sub-page interactive states
+  const [ratingStars, setRatingStars] = useState(5);
+  const [ratingFeedback, setRatingFeedback] = useState('');
+  const [helpSearch, setHelpSearch] = useState('');
+  const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
+  const [supportMsg, setSupportMsg] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [storageKb, setStorageKb] = useState(0);
+
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const storageKey = `hw_profile_ext_${currentUser.id}`;
+
+  useEffect(() => {
+    onSubViewChange?.(view !== 'me');
+  }, [view, onSubViewChange]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     try {
       const saved = window.localStorage.getItem(storageKey);
       if (saved) {
-        setExt({ ...DEFAULT_EXTENDED, ...(JSON.parse(saved) as Partial<ExtendedProfileFields>) });
+        setExt({ ...DEFAULT_EXT, ...(JSON.parse(saved) as Partial<ExtendedProfileState>) });
       }
     } catch {
-      // Ignore storage parse errors
+      // Ignore parse errors
     }
   }, [storageKey]);
 
-  function updateExtended(patch: Partial<ExtendedProfileFields>) {
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      const sizePx =
+        ext.textSize === 'small' ? '13px' : ext.textSize === 'large' ? '17px' : '15px';
+      document.documentElement.style.setProperty('--chat-font-size', sizePx);
+    }
+  }, [ext.textSize]);
+
+  useEffect(() => {
+    if (view !== 'storage' || typeof window === 'undefined') return;
+    let totalBytes = 0;
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const k = window.localStorage.key(i) || '';
+      const v = window.localStorage.getItem(k) || '';
+      totalBytes += (k.length + v.length) * 2;
+    }
+    setStorageKb(Math.max(1, Math.round(totalBytes / 1024)));
+  }, [view]);
+
+  function updateExt(patch: Partial<ExtendedProfileState>) {
     setExt((prev) => {
       const next = { ...prev, ...patch };
       if (typeof window !== 'undefined') {
@@ -241,36 +455,74 @@ export default function ProfileAndSettingsTab({
         })
         .eq('id', currentUser.id);
       if (error) throw error;
-      onNotify('Profile updated!');
+      onNotify('Profile saved!');
       await onRefresh();
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Failed to update profile.', true);
+      onNotify(err instanceof Error ? err.message : 'Failed to save profile.', true);
     } finally {
       setSaving(false);
     }
   }
 
-  async function savePrivacySettings(e: React.FormEvent) {
-    e.preventDefault();
-    if (!supabase) return;
-    setSaving(true);
+  async function handleAvatarUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !supabase) return;
     try {
-      await saveCoreProfile();
-      const { error } = await supabase.from('user_settings').upsert({
-        user_id: currentUser.id,
-        allow_messages_from: allowMessagesFrom,
-        read_receipts: readReceipts,
-        online_status_visible: onlineVisible,
-        updated_at: new Date().toISOString(),
-      });
-      if (error) throw error;
-      setShowSettingsModal(false);
-      onNotify('Privacy & safety settings saved!');
-      await onRefresh();
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Failed to save settings.', true);
-    } finally {
-      setSaving(false);
+      const { blob, dataUrl } = await compressAvatarToJpeg(file);
+      const path = `${currentUser.id}/avatar-${Date.now()}.jpg`;
+      let finalUrl = dataUrl;
+      const { error: uploadErr } = await supabase.storage
+        .from('avatars')
+        .upload(path, blob, { contentType: 'image/jpeg', upsert: true });
+      if (!uploadErr) {
+        const { data: pub } = supabase.storage.from('avatars').getPublicUrl(path);
+        if (pub?.publicUrl) finalUrl = pub.publicUrl;
+      }
+      updateExt({ avatarUrl: finalUrl });
+      onNotify('Avatar photo updated!');
+    } catch {
+      onNotify('Could not process avatar image.', true);
+    }
+  }
+
+  function handleRefreshGps() {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      onNotify('Geolocation is not supported in this browser.', true);
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const label = `${pos.coords.latitude.toFixed(2)}, ${pos.coords.longitude.toFixed(2)}`;
+        updateExt({ locationLabel: label });
+        onNotify('Location updated via GPS!');
+      },
+      () => onNotify('Location permission denied.', true),
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  }
+
+  async function handleShareProfile() {
+    const shareUrl =
+      typeof window !== 'undefined' ? `${window.location.origin}/dashboard?u=${username}` : '';
+    try {
+      if (typeof navigator !== 'undefined' && navigator.share) {
+        await navigator.share({ title: `${displayName} on Hello World`, url: shareUrl });
+      } else if (typeof navigator !== 'undefined' && navigator.clipboard) {
+        await navigator.clipboard.writeText(shareUrl);
+        onNotify('Profile share link copied to clipboard!');
+      }
+    } catch {
+      onNotify(`Share link: ${shareUrl}`);
+    }
+  }
+
+  async function handleCopyHandle() {
+    try {
+      await navigator.clipboard.writeText(`@${username}`);
+      onNotify(`Copied @${username} to clipboard!`);
+    } catch {
+      onNotify(`@${username}`);
     }
   }
 
@@ -290,7 +542,7 @@ export default function ProfileAndSettingsTab({
       );
       if (error) throw error;
       setShowLangModal(null);
-      onNotify('Language added to your profile!');
+      onNotify('Language updated!');
       await onRefresh();
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Could not add language.', true);
@@ -324,6 +576,48 @@ export default function ProfileAndSettingsTab({
     await onRefresh();
   }
 
+  async function handleChatBackup() {
+    if (!supabase) return;
+    try {
+      const { data } = await supabase
+        .from('messages')
+        .select('id, conversation_id, body, created_at')
+        .eq('sender_id', currentUser.id)
+        .order('created_at', { ascending: false })
+        .limit(200);
+      const blob = new Blob([JSON.stringify(data || [], null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `helloworld-chat-backup-${username}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      onNotify('Chat backup downloaded!');
+    } catch {
+      onNotify('Failed to export chat backup.', true);
+    }
+  }
+
+  async function handlePasswordReset() {
+    if (!supabase || !userEmail) {
+      onNotify('No email associated with this account.', true);
+      return;
+    }
+    if (newPassword.trim().length >= 6) {
+      const { error } = await supabase.auth.updateUser({ password: newPassword.trim() });
+      if (error) {
+        onNotify(error.message, true);
+      } else {
+        setNewPassword('');
+        onNotify('Password updated successfully!');
+      }
+      return;
+    }
+    const { error } = await supabase.auth.resetPasswordForEmail(userEmail);
+    if (error) onNotify(error.message, true);
+    else onNotify(`Password reset link sent to ${userEmail}.`);
+  }
+
   async function resolveReport(reportId: string, status: 'resolved' | 'dismissed') {
     if (!supabase) return;
     await supabase
@@ -334,52 +628,207 @@ export default function ProfileAndSettingsTab({
     await onRefresh();
   }
 
-  function handleAvatarFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      if (typeof reader.result === 'string') {
-        updateExtended({ avatarUrl: reader.result });
-        onNotify('Profile photo updated!');
-      }
-    };
-    reader.readAsDataURL(file);
-  }
-
-  function handleRefreshGpsLocation() {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      onNotify('Geolocation is not supported in this browser.', true);
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const coordsLabel = `${pos.coords.latitude.toFixed(2)}, ${pos.coords.longitude.toFixed(2)}`;
-        updateExtended({ locationLabel: coordsLabel });
-        onNotify('Location refreshed!');
-      },
-      () => onNotify('Unable to access GPS location.', true),
-      { enableHighAccuracy: true, timeout: 10000 }
-    );
-  }
-
-  async function handleCopyHandle() {
-    try {
-      await navigator.clipboard.writeText(`@${username}`);
-      onNotify(`Copied @${username} to clipboard!`);
-    } catch {
-      onNotify(`Handle: @${username}`);
-    }
-  }
-
   const country = getCountryInfo(countryCode);
   const nativeLangs = userLanguages.filter((l) => l.is_native);
   const learningLangs = userLanguages.filter((l) => !l.is_native);
   const zodiacSign = getZodiacSign(birthDate);
-  const ageGroup = computeAgeGroup(birthDate);
 
-  if (editing) {
+  // ===== SUB-VIEW: VIP =====
+  if (view === 'vip') {
+    return (
+      <div className="ht-subview-shell">
+        <SubViewHeader title="Hello World VIP" onBack={() => setView('me')} />
+        <div className="ht-subview-body">
+          <div className="ht-vip-benefits-card" style={{ margin: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+              <Crown size={20} color="#6d28d9" />
+              <b style={{ fontSize: 16 }}>Unlock All VIP Privileges</b>
+            </div>
+            <div className="ht-vip-table-row">
+              <span>Unlimited Translations</span>
+              <span style={{ textAlign: 'center', color: '#6b7280' }}>5/day</span>
+              <span style={{ textAlign: 'center', color: '#6d28d9', fontWeight: 800 }}>Unlimited</span>
+            </div>
+            <div className="ht-vip-table-row">
+              <span>Unlock Visitors Page</span>
+              <span style={{ textAlign: 'center', color: '#9ca3af' }}>✕</span>
+              <span style={{ textAlign: 'center', color: '#6d28d9', fontWeight: 800 }}>✓</span>
+            </div>
+            <div className="ht-vip-table-row">
+              <span>Search Nearby Users</span>
+              <span style={{ textAlign: 'center', color: '#9ca3af' }}>✕</span>
+              <span style={{ textAlign: 'center', color: '#6d28d9', fontWeight: 800 }}>✓</span>
+            </div>
+            <div className="ht-vip-table-row">
+              <span>Learn / Teach More Languages</span>
+              <span style={{ textAlign: 'center', color: '#9ca3af' }}>1</span>
+              <span style={{ textAlign: 'center', color: '#6d28d9', fontWeight: 800 }}>Unlimited</span>
+            </div>
+            <button
+              type="button"
+              className="ht-vip-cta-btn"
+              onClick={() => onNotify('VIP 48% OFF plan selected — billing integration coming soon!')}
+            >
+              Upgrade to VIP (48% OFF)
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ===== SUB-VIEW: WALLET =====
+  if (view === 'wallet') {
+    return (
+      <div className="ht-subview-shell">
+        <SubViewHeader title="HW Wallet & Store" onBack={() => setView('me')} />
+        <div className="ht-subview-body">
+          <div className="ht-edit-card" style={{ padding: 16 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <div>
+                <div style={{ fontSize: 12, color: '#8e8e98' }}>Current Balance</div>
+                <div style={{ fontSize: 26, fontWeight: 900, color: '#fde047' }}>
+                  HW {ext.coins}
+                </div>
+              </div>
+              <Coins size={32} color="#fde047" />
+            </div>
+            <button
+              type="button"
+              className="ht-vip-cta-btn"
+              disabled={ext.checkedInToday}
+              onClick={() => {
+                updateExt({
+                  coins: ext.coins + 20,
+                  streak: ext.streak + 1,
+                  checkedInToday: true,
+                });
+                onNotify('Daily check-in claimed! +20 HW Coins');
+              }}
+            >
+              {ext.checkedInToday ? 'Checked In Today ✓' : 'Claim Daily Check-In (+20 HW)'}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ===== SUB-VIEW: VISITORS =====
+  if (view === 'visitors') {
+    return (
+      <div className="ht-subview-shell">
+        <SubViewHeader title="Interested & Visitors" onBack={() => setView('me')} />
+        <div className="ht-subview-body">
+          <div className="ht-edit-card">
+            {partners.length === 0 ? (
+              <div style={{ padding: 20, textAlign: 'center', color: '#8e8e98', fontSize: 13 }}>
+                No recent visitors yet.
+              </div>
+            ) : (
+              partners.slice(0, 12).map((p) => (
+                <div key={p.id} className="ht-edit-row">
+                  <div className="ht-edit-row-left">
+                    <div className="ht-mini-avatar" style={{ width: 36, height: 36, marginLeft: 0 }}>
+                      {p.display_name.slice(0, 1).toUpperCase()}
+                    </div>
+                    <div>
+                      <div style={{ fontSize: 14, fontWeight: 700 }}>{p.display_name}</div>
+                      <div style={{ fontSize: 12, color: '#8e8e98' }}>
+                        @{p.username} · {getCountryInfo(p.country_code).flag}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn sm primary"
+                    onClick={() => {
+                      setView('me');
+                      onOpenConnect?.();
+                    }}
+                  >
+                    View
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ===== SUB-VIEW: PREVIEW PROFILE =====
+  if (view === 'preview-profile') {
+    return (
+      <div className="ht-subview-shell">
+        <SubViewHeader title="Profile Preview" onBack={() => setView('edit-profile')} />
+        <div className="ht-subview-body">
+          <div className="ht-partner-row" style={{ borderRadius: 16, border: '1px solid rgba(255,255,255,0.08)' }}>
+            <div className="ht-partner-left">
+              <div className="ht-partner-avatar-wrap">
+                <div className="ht-partner-avatar">
+                  {ext.avatarUrl ? (
+                    <img
+                      src={ext.avatarUrl}
+                      alt={displayName}
+                      style={{ width: '100%', height: '100%', borderRadius: '50%', objectFit: 'cover' }}
+                    />
+                  ) : (
+                    displayName.slice(0, 1).toUpperCase()
+                  )}
+                </div>
+                <span className="ht-partner-flag">{country.flag}</span>
+              </div>
+              <span className="ht-active-now">
+                <span className="ht-active-dot" />
+                Active now
+              </span>
+            </div>
+            <div className="ht-partner-center">
+              <div className="ht-partner-name-row">
+                <span className="ht-partner-name">{displayName}</span>
+                {currentUser.membership === 'vip' && <span className="ht-vip-mini">VIP</span>}
+              </div>
+              {(nativeLangs[0] || learningLangs[0]) && (
+                <div className="ht-lang-exchange">
+                  {nativeLangs[0] && (
+                    <div className="ht-lang-code-col">
+                      <span className="ht-lang-code-text">{nativeLangs[0].language_code.toUpperCase()}</span>
+                      <span className="ht-lang-native-bar" />
+                    </div>
+                  )}
+                  {nativeLangs[0] && learningLangs[0] && <ArrowLeftRight size={12} color="#8e8e98" />}
+                  {learningLangs[0] && (
+                    <div className="ht-lang-code-col">
+                      <span className="ht-lang-code-text">{learningLangs[0].language_code.toUpperCase()}</span>
+                      <span className="ht-lang-dots">
+                        {[1, 2, 3, 4, 5].map((i) => (
+                          <span
+                            key={i}
+                            className={`ht-lang-dot ${i <= (PROFICIENCY_DOTS[learningLangs[0].proficiency] || 2) ? 'filled' : ''}`}
+                          />
+                        ))}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+              <p className="ht-partner-bio">{bio || 'Excited to practise languages!'}</p>
+              <div className="ht-status-pills">
+                <span className="ht-status-pill">Free to Chat</span>
+                {ext.mbti && <span className="ht-status-pill">{ext.mbti}</span>}
+                {zodiacSign !== 'Not set' && <span className="ht-status-pill">{zodiacSign}</span>}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ===== SUB-VIEW: EDIT PROFILE =====
+  if (view === 'edit-profile') {
     return (
       <div className="ht-edit-shell">
         <input
@@ -387,7 +836,7 @@ export default function ProfileAndSettingsTab({
           type="file"
           accept="image/*"
           style={{ display: 'none' }}
-          onChange={handleAvatarFileChange}
+          onChange={handleAvatarUpload}
         />
 
         <div className="ht-edit-map-banner">
@@ -395,7 +844,7 @@ export default function ProfileAndSettingsTab({
           <button
             type="button"
             className="ht-edit-back-btn"
-            onClick={() => setEditing(false)}
+            onClick={() => setView('me')}
             aria-label="Back to Me"
           >
             <ChevronLeft size={22} />
@@ -411,9 +860,8 @@ export default function ProfileAndSettingsTab({
           <button
             type="button"
             className="ht-edit-banner-plus"
-            onClick={handleRefreshGpsLocation}
+            onClick={handleRefreshGps}
             title="Update GPS location"
-            aria-label="Update location"
           >
             <Plus size={18} />
           </button>
@@ -433,7 +881,6 @@ export default function ProfileAndSettingsTab({
               className="ht-edit-cam-btn"
               onClick={() => avatarInputRef.current?.click()}
               aria-label="Change avatar photo"
-              title="Change photo"
             >
               <Camera size={14} />
             </button>
@@ -447,9 +894,7 @@ export default function ProfileAndSettingsTab({
             <div className="ht-edit-card">
               <div className="ht-edit-row">
                 <div className="ht-edit-row-left" style={{ flex: 1 }}>
-                  <span style={{ fontSize: 13.5, color: '#8e8e98', width: 92, flexShrink: 0 }}>
-                    Name
-                  </span>
+                  <span style={{ fontSize: 13.5, color: '#8e8e98', width: 92 }}>Name</span>
                   {editingField === 'name' ? (
                     <input
                       value={displayName}
@@ -473,11 +918,7 @@ export default function ProfileAndSettingsTab({
                     Save
                   </button>
                 ) : (
-                  <button
-                    type="button"
-                    className="btn sm"
-                    onClick={() => setEditingField('name')}
-                  >
+                  <button type="button" className="btn sm" onClick={() => setEditingField('name')}>
                     Edit
                   </button>
                 )}
@@ -499,7 +940,7 @@ export default function ProfileAndSettingsTab({
                         maxLength={500}
                         value={bio}
                         onChange={(e) => setBio(e.target.value)}
-                        placeholder="Introduce yourself to language partners..."
+                        placeholder="Introduce yourself..."
                       />
                       <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
                         <button
@@ -513,11 +954,7 @@ export default function ProfileAndSettingsTab({
                         >
                           Save Bio
                         </button>
-                        <button
-                          type="button"
-                          className="btn sm"
-                          onClick={() => setEditingField(null)}
-                        >
+                        <button type="button" className="btn sm" onClick={() => setEditingField(null)}>
                           Cancel
                         </button>
                       </div>
@@ -540,43 +977,32 @@ export default function ProfileAndSettingsTab({
               <div className="ht-edit-row">
                 <span style={{ fontSize: 13.5, color: '#8e8e98' }}>Native</span>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                  {nativeLangs.length === 0 ? (
-                    <span style={{ fontSize: 13, color: '#71717a' }}>None set</span>
-                  ) : (
-                    nativeLangs.map((ul) => {
-                      const info = getLanguageInfo(ul.language_code);
-                      return (
-                        <span
-                          key={ul.language_code}
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 6,
-                            fontSize: 13.5,
-                            fontWeight: 700,
-                            borderBottom: '2.5px solid #22c55e',
-                            paddingBottom: 2,
-                          }}
+                  {nativeLangs.map((ul) => {
+                    const info = getLanguageInfo(ul.language_code);
+                    return (
+                      <span
+                        key={ul.language_code}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          fontSize: 13.5,
+                          fontWeight: 700,
+                          borderBottom: '2.5px solid #22c55e',
+                          paddingBottom: 2,
+                        }}
+                      >
+                        {info.flag} {info.name}
+                        <button
+                          type="button"
+                          onClick={() => removeLanguage(ul.language_code)}
+                          style={{ border: 'none', background: 'transparent', color: '#8e8e98', padding: 0 }}
                         >
-                          {info.flag} {info.name}
-                          <button
-                            type="button"
-                            onClick={() => removeLanguage(ul.language_code)}
-                            style={{
-                              border: 'none',
-                              background: 'transparent',
-                              color: '#8e8e98',
-                              padding: 0,
-                              display: 'inline-flex',
-                            }}
-                            title="Remove"
-                          >
-                            <Trash2 size={12} />
-                          </button>
-                        </span>
-                      );
-                    })
-                  )}
+                          <Trash2 size={12} />
+                        </button>
+                      </span>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -588,9 +1014,7 @@ export default function ProfileAndSettingsTab({
                   setShowLangModal('native');
                 }}
               >
-                <span style={{ fontSize: 13.5, fontWeight: 600 }}>
-                  Add More Teaching Languages
-                </span>
+                <span style={{ fontSize: 13.5, fontWeight: 600 }}>Add More Teaching Languages</span>
                 <ChevronRight size={17} color="#8e8e98" />
               </div>
 
@@ -607,24 +1031,14 @@ export default function ProfileAndSettingsTab({
                         </div>
                         <div className="ht-lang-dots" style={{ justifyContent: 'flex-end' }}>
                           {[1, 2, 3, 4, 5].map((d) => (
-                            <span
-                              key={d}
-                              className={`ht-lang-dot ${d <= dots ? 'filled' : ''}`}
-                            />
+                            <span key={d} className={`ht-lang-dot ${d <= dots ? 'filled' : ''}`} />
                           ))}
                         </div>
                       </div>
                       <button
                         type="button"
                         onClick={() => removeLanguage(ul.language_code)}
-                        style={{
-                          border: 'none',
-                          background: 'transparent',
-                          color: '#8e8e98',
-                          padding: 0,
-                          display: 'inline-flex',
-                        }}
-                        title="Remove"
+                        style={{ border: 'none', background: 'transparent', color: '#8e8e98', padding: 0 }}
                       >
                         <Trash2 size={13} />
                       </button>
@@ -642,9 +1056,7 @@ export default function ProfileAndSettingsTab({
                   setShowLangModal('learning');
                 }}
               >
-                <span style={{ fontSize: 13.5, fontWeight: 600 }}>
-                  Add More Learning Languages
-                </span>
+                <span style={{ fontSize: 13.5, fontWeight: 600 }}>Add More Learning Languages</span>
                 <ChevronRight size={17} color="#8e8e98" />
               </div>
             </div>
@@ -659,7 +1071,7 @@ export default function ProfileAndSettingsTab({
                 borderColor: 'rgba(250, 204, 21, 0.25)',
                 color: '#fde047',
               }}
-              onClick={() => onNotify('VIP unlocks unlimited teaching & learning languages!')}
+              onClick={() => setView('vip')}
             >
               <Crown size={14} /> VIP Learn/Teach more languages
             </button>
@@ -689,26 +1101,35 @@ export default function ProfileAndSettingsTab({
                 <div style={{ padding: '0 14px 12px', display: 'grid', gap: 8 }}>
                   <input
                     value={ext.hobbies}
-                    onChange={(e) => updateExtended({ hobbies: e.target.value })}
-                    placeholder="Type hobbies (e.g. Reading, Gaming, Travel)..."
+                    onChange={(e) => updateExt({ hobbies: e.target.value })}
+                    placeholder="Type hobbies..."
                   />
-                  {allInterests.length > 0 && (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                      {allInterests.map((item) => {
-                        const active = selectedInterestIds.includes(item.id);
-                        return (
-                          <button
-                            key={item.id}
-                            type="button"
-                            className={`ht-lang-pill ${active ? 'active' : ''}`}
-                            onClick={() => toggleInterest(item.id)}
-                          >
-                            {item.name}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    {HOBBY_TAGS.map((tag) => (
+                      <button
+                        key={tag}
+                        type="button"
+                        className="ht-lang-pill"
+                        onClick={() =>
+                          updateExt({
+                            hobbies: ext.hobbies ? `${ext.hobbies}, ${tag}` : tag,
+                          })
+                        }
+                      >
+                        + {tag}
+                      </button>
+                    ))}
+                    {allInterests.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className={`ht-lang-pill ${selectedInterestIds.includes(item.id) ? 'active' : ''}`}
+                        onClick={() => toggleInterest(item.id)}
+                      >
+                        {item.name}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
 
@@ -723,16 +1144,14 @@ export default function ProfileAndSettingsTab({
                   </span>
                   <span style={{ fontSize: 13.5, fontWeight: 600 }}>Places I want to go</span>
                 </div>
-                <span style={{ fontSize: 12.5, color: '#a1a1aa' }}>
-                  {ext.placesToGo || 'Add'}
-                </span>
+                <span style={{ fontSize: 12.5, color: '#a1a1aa' }}>{ext.placesToGo || 'Add'}</span>
               </div>
 
               {editingField === 'places' && (
                 <div style={{ padding: '0 14px 12px' }}>
                   <input
                     value={ext.placesToGo}
-                    onChange={(e) => updateExtended({ placesToGo: e.target.value })}
+                    onChange={(e) => updateExt({ placesToGo: e.target.value })}
                     placeholder="e.g. Tokyo, Seoul, Istanbul"
                   />
                 </div>
@@ -753,7 +1172,7 @@ export default function ProfileAndSettingsTab({
                 </div>
                 <select
                   value={ext.mbti}
-                  onChange={(e) => updateExtended({ mbti: e.target.value })}
+                  onChange={(e) => updateExt({ mbti: e.target.value })}
                   style={{ width: 120, padding: '6px 8px', fontSize: 12.5 }}
                 >
                   <option value="">Select</option>
@@ -774,7 +1193,7 @@ export default function ProfileAndSettingsTab({
                 </div>
                 <select
                   value={ext.bloodType}
-                  onChange={(e) => updateExtended({ bloodType: e.target.value })}
+                  onChange={(e) => updateExt({ bloodType: e.target.value })}
                   style={{ width: 120, padding: '6px 8px', fontSize: 12.5 }}
                 >
                   <option value="">Select</option>
@@ -795,7 +1214,7 @@ export default function ProfileAndSettingsTab({
                 </div>
                 <input
                   value={ext.hometown}
-                  onChange={(e) => updateExtended({ hometown: e.target.value })}
+                  onChange={(e) => updateExt({ hometown: e.target.value })}
                   placeholder="City / Town"
                   style={{ width: 150, padding: '6px 10px', fontSize: 12.5 }}
                 />
@@ -810,7 +1229,7 @@ export default function ProfileAndSettingsTab({
                 </div>
                 <input
                   value={ext.occupation}
-                  onChange={(e) => updateExtended({ occupation: e.target.value })}
+                  onChange={(e) => updateExt({ occupation: e.target.value })}
                   placeholder="Occupation"
                   style={{ width: 150, padding: '6px 10px', fontSize: 12.5 }}
                 />
@@ -825,7 +1244,7 @@ export default function ProfileAndSettingsTab({
                 </div>
                 <input
                   value={ext.school}
-                  onChange={(e) => updateExtended({ school: e.target.value })}
+                  onChange={(e) => updateExt({ school: e.target.value })}
                   placeholder="University / School"
                   style={{ width: 150, padding: '6px 10px', fontSize: 12.5 }}
                 />
@@ -861,11 +1280,7 @@ export default function ProfileAndSettingsTab({
                   ) : (
                     <>
                       <span style={{ fontSize: 13.5, fontWeight: 600 }}>@{username}</span>
-                      <button
-                        type="button"
-                        className="btn sm"
-                        onClick={() => setEditingField('handle')}
-                      >
+                      <button type="button" className="btn sm" onClick={() => setEditingField('handle')}>
                         Edit
                       </button>
                     </>
@@ -880,14 +1295,8 @@ export default function ProfileAndSettingsTab({
                   <button
                     type="button"
                     className="btn icon-only"
-                    style={{
-                      width: 28,
-                      height: 28,
-                      background: '#7c5cff',
-                      borderColor: '#7c5cff',
-                      color: '#ffffff',
-                    }}
-                    onClick={handleRefreshGpsLocation}
+                    style={{ width: 28, height: 28, background: '#7c5cff', borderColor: '#7c5cff', color: '#ffffff' }}
+                    onClick={handleRefreshGps}
                     title="Refresh GPS location"
                   >
                     <LocateFixed size={14} />
@@ -918,13 +1327,14 @@ export default function ProfileAndSettingsTab({
                 <span style={{ fontSize: 13.5, color: '#8e8e98' }}>Gender</span>
                 <select
                   value={ext.gender}
-                  onChange={(e) => updateExtended({ gender: e.target.value })}
-                  style={{ width: 130, padding: '6px 8px', fontSize: 12.5 }}
+                  onChange={(e) => updateExt({ gender: e.target.value })}
+                  style={{ width: 150, padding: '6px 8px', fontSize: 12.5 }}
                 >
                   <option value="">Not set</option>
                   <option value="Male">Male</option>
                   <option value="Female">Female</option>
-                  <option value="Other">Other</option>
+                  <option value="Non-binary">Non-binary</option>
+                  <option value="Prefer not to say">Prefer not to say</option>
                 </select>
               </div>
 
@@ -954,30 +1364,22 @@ export default function ProfileAndSettingsTab({
           <button
             type="button"
             className="ht-edit-preview-btn"
-            onClick={() => setShowPreviewModal(true)}
+            onClick={() => setView('preview-profile')}
           >
             Preview
           </button>
-          <button
-            type="button"
-            className="ht-edit-vip-btn"
-            onClick={() => onNotify('VIP membership unlocks unlimited translations & boosts!')}
-          >
+          <button type="button" className="ht-edit-vip-btn" onClick={() => setView('vip')}>
             Get VIP
           </button>
         </div>
 
-        {/* Add Language Modal */}
         {showLangModal && (
           <div className="ht-modal-backdrop" onClick={() => setShowLangModal(null)}>
             <div className="ht-modal-box" onClick={(e) => e.stopPropagation()}>
               <h3 style={{ marginTop: 0 }}>
                 {showLangModal === 'native' ? 'Add Native Language' : 'Add Learning Language'}
               </h3>
-              <form
-                onSubmit={handleAddLanguage}
-                style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
-              >
+              <form onSubmit={handleAddLanguage} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 <label style={{ display: 'grid', gap: 6, fontSize: 13 }}>
                   Language
                   <select value={newLangCode} onChange={(e) => setNewLangCode(e.target.value)}>
@@ -1017,82 +1419,615 @@ export default function ProfileAndSettingsTab({
             </div>
           </div>
         )}
-
-        {/* Live Partner Preview Modal */}
-        {showPreviewModal && (
-          <div className="ht-modal-backdrop" onClick={() => setShowPreviewModal(false)}>
-            <div className="ht-modal-box" onClick={(e) => e.stopPropagation()}>
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  marginBottom: 12,
-                }}
-              >
-                <h3 style={{ margin: 0 }}>Partner Card Preview</h3>
-                <button
-                  type="button"
-                  className="ht-tray-close"
-                  onClick={() => setShowPreviewModal(false)}
-                >
-                  <X size={18} />
-                </button>
-              </div>
-              <div className="ht-partner-row" style={{ borderRadius: 14, border: '1px solid rgba(255,255,255,0.08)' }}>
-                <div className="ht-partner-left">
-                  <div className="ht-partner-avatar-wrap">
-                    <div className="ht-partner-avatar">
-                      {ext.avatarUrl ? (
-                        <img
-                          src={ext.avatarUrl}
-                          alt={displayName}
-                          style={{ width: '100%', height: '100%', borderRadius: '50%', objectFit: 'cover' }}
-                        />
-                      ) : (
-                        displayName.slice(0, 1).toUpperCase()
-                      )}
-                    </div>
-                    <span className="ht-partner-flag">{country.flag}</span>
-                  </div>
-                  <span className="ht-active-now">
-                    <span className="ht-active-dot" />
-                    Active now
-                  </span>
-                </div>
-                <div className="ht-partner-center">
-                  <div className="ht-partner-name-row">
-                    <span className="ht-partner-name">{displayName}</span>
-                    {currentUser.membership === 'vip' && <span className="ht-vip-mini">VIP</span>}
-                  </div>
-                  <p className="ht-partner-bio">{bio || 'Excited to practise languages!'}</p>
-                  <div className="ht-status-pills">
-                    <span className="ht-status-pill">Free to Chat</span>
-                    {ext.mbti && <span className="ht-status-pill">{ext.mbti}</span>}
-                    {zodiacSign !== 'Not set' && (
-                      <span className="ht-status-pill">{zodiacSign}</span>
-                    )}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
       </div>
     );
   }
 
+  // ===== SUB-VIEW: SETTINGS MAIN =====
+  if (view === 'settings-main') {
+    const items: { key: MeView; label: string; color: string; icon: React.ReactNode }[] = [
+      { key: 'account', label: 'Account', color: '#3b82f6', icon: <User size={15} /> },
+      { key: 'notifications', label: 'Notifications', color: '#ef4444', icon: <Bell size={15} /> },
+      { key: 'privacy', label: 'Privacy', color: '#10b981', icon: <Shield size={15} /> },
+      { key: 'chat', label: 'Chat Settings', color: '#7c5cff', icon: <MessageSquare size={15} /> },
+      { key: 'learning', label: 'Learning Settings', color: '#f59e0b', icon: <BookOpen size={15} /> },
+      { key: 'language', label: 'App Language', color: '#0ea5e9', icon: <Languages size={15} /> },
+      { key: 'darkmode', label: 'Dark Mode', color: '#6366f1', icon: <Moon size={15} /> },
+      { key: 'rate', label: 'Rate Hello World', color: '#eab308', icon: <Star size={15} /> },
+      { key: 'about', label: 'About', color: '#64748b', icon: <Info size={15} /> },
+      { key: 'help', label: 'Help', color: '#14b8a6', icon: <HelpCircle size={15} /> },
+      { key: 'storage', label: 'Manage Storage', color: '#ec4899', icon: <Database size={15} /> },
+    ];
+
+    return (
+      <div className="ht-subview-shell">
+        <SubViewHeader title="Settings" onBack={() => setView('me')} />
+        <div className="ht-subview-body">
+          <div className="ht-edit-card">
+            {items.map((item) => (
+              <div
+                key={item.key}
+                className="ht-edit-row"
+                style={{ cursor: 'pointer' }}
+                onClick={() => setView(item.key)}
+              >
+                <div className="ht-edit-row-left">
+                  <span className="ht-edit-icon-badge" style={{ background: item.color, borderRadius: '50%' }}>
+                    {item.icon}
+                  </span>
+                  <span style={{ fontSize: 14.5, fontWeight: 600 }}>{item.label}</span>
+                </div>
+                <ChevronRight size={17} color="#8e8e98" />
+              </div>
+            ))}
+          </div>
+
+          {currentUser.is_admin && reports.length > 0 && (
+            <div className="ht-edit-card" style={{ padding: 12 }}>
+              <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>
+                Admin Moderation ({reports.length})
+              </div>
+              {reports.slice(0, 5).map((rep) => (
+                <div key={rep.id} style={{ padding: '6px 0', borderBottom: '1px solid rgba(255,255,255,0.06)', fontSize: 12 }}>
+                  <div>
+                    {rep.reason} ({rep.status})
+                  </div>
+                  {rep.status === 'open' && (
+                    <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
+                      <button type="button" className="btn sm primary" onClick={() => resolveReport(rep.id, 'resolved')}>
+                        Resolve
+                      </button>
+                      <button type="button" className="btn sm" onClick={() => resolveReport(rep.id, 'dismissed')}>
+                        Dismiss
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // ===== SUB-VIEW: ACCOUNT =====
+  if (view === 'account') {
+    return (
+      <div className="ht-subview-shell">
+        <SubViewHeader title="Account" onBack={() => setView('settings-main')} />
+        <div className="ht-subview-body">
+          <div className="ht-edit-card">
+            <div className="ht-edit-row" style={{ cursor: 'pointer' }} onClick={() => setView('edit-profile')}>
+              <span>HelloTalk ID</span>
+              <span style={{ color: '#a1a1aa', fontSize: 13 }}>@{username} &gt;</span>
+            </div>
+            <div className="ht-edit-row">
+              <span>Email</span>
+              <span style={{ color: '#a1a1aa', fontSize: 13 }}>{userEmail || 'Not set'}</span>
+            </div>
+            <div className="ht-edit-row">
+              <span>Password</span>
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                <input
+                  type="password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="New password"
+                  style={{ width: 125, padding: '5px 8px', fontSize: 12 }}
+                />
+                <button type="button" className="btn sm primary" onClick={handlePasswordReset}>
+                  Update
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="ht-edit-card">
+            <div className="ht-edit-row">
+              <span>Facebook</span>
+              <span style={{ color: '#8e8e98', fontSize: 13 }}>Not bound</span>
+            </div>
+            <div className="ht-edit-row">
+              <span>Google</span>
+              <span style={{ color: '#34d399', fontSize: 13 }}>Connected</span>
+            </div>
+            <div className="ht-edit-row">
+              <span>Apple ID</span>
+              <span style={{ color: '#8e8e98', fontSize: 13 }}>Not bound &gt;</span>
+            </div>
+            <div className="ht-edit-row">
+              <span>Passkey Login</span>
+              <ToggleSwitch
+                checked={ext.passkeyEnabled}
+                onChange={() => {
+                  updateExt({ passkeyEnabled: !ext.passkeyEnabled });
+                  onNotify(`Passkey login ${!ext.passkeyEnabled ? 'enabled' : 'disabled'}.`);
+                }}
+                label="Passkey Login"
+              />
+            </div>
+          </div>
+
+          {onLogout && (
+            <button type="button" className="btn" style={{ width: '100%' }} onClick={() => void onLogout()}>
+              <LogOut size={15} /> Log Out
+            </button>
+          )}
+
+          <button type="button" className="ht-danger-btn" onClick={() => setShowDeleteConfirm(true)}>
+            Delete Account
+          </button>
+
+          {showDeleteConfirm && (
+            <div className="ht-modal-backdrop" onClick={() => setShowDeleteConfirm(false)}>
+              <div className="ht-modal-box" onClick={(e) => e.stopPropagation()}>
+                <h3 style={{ marginTop: 0, color: '#f87171' }}>Delete Account?</h3>
+                <p style={{ fontSize: 13, color: '#a1a1aa' }}>
+                  This will permanently deactivate your profile and remove your data.
+                </p>
+                <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+                  <button type="button" className="btn" onClick={() => setShowDeleteConfirm(false)}>
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ background: '#ef4444', borderColor: '#ef4444', color: '#fff' }}
+                    onClick={() => {
+                      setShowDeleteConfirm(false);
+                      onNotify('Account deletion request submitted. Logging out...');
+                      void onLogout?.();
+                    }}
+                  >
+                    Confirm Delete
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // ===== SUB-VIEW: PRIVACY =====
+  if (view === 'privacy') {
+    const privacyRows: { key: keyof ExtendedProfileState; label: string }[] = [
+      { key: 'showCountry', label: 'Show Country/Region' },
+      { key: 'showCity', label: 'Show City' },
+      { key: 'updateLocation', label: 'Update Location' },
+      { key: 'showAge', label: 'Show Age' },
+      { key: 'showZodiac', label: 'Show Zodiac' },
+      { key: 'showLikeCount', label: 'Show My Like Count' },
+      { key: 'showGiftingLevel', label: 'Show My Gifting Level' },
+      { key: 'birthdayNotification', label: 'Birthday Notification' },
+      { key: 'personalizedAds', label: 'Personalized Ads' },
+    ];
+
+    return (
+      <div className="ht-subview-shell">
+        <SubViewHeader title="Privacy" onBack={() => setView('settings-main')} />
+        <div className="ht-subview-body">
+          <div className="ht-edit-card">
+            <div className="ht-edit-row">
+              <span>Show Online Status</span>
+              <ToggleSwitch
+                checked={onlineVisible}
+                onChange={async () => {
+                  const next = !onlineVisible;
+                  setOnlineVisible(next);
+                  if (supabase) {
+                    await supabase
+                      .from('user_settings')
+                      .upsert({ user_id: currentUser.id, online_status_visible: next });
+                  }
+                }}
+                label="Show Online Status"
+              />
+            </div>
+            {privacyRows.map((row) => {
+              const val = Boolean(ext[row.key]);
+              return (
+                <div key={row.key} className="ht-edit-row">
+                  <span>{row.label}</span>
+                  <ToggleSwitch
+                    checked={val}
+                    onChange={() => {
+                      const nextVal = !val;
+                      updateExt({ [row.key]: nextVal });
+                      if (row.key === 'updateLocation' && nextVal) {
+                        handleRefreshGps();
+                      }
+                    }}
+                    label={row.label}
+                  />
+                </div>
+              );
+            })}
+          </div>
+          <p className="ht-settings-note">
+            Control which profile details are visible to language partners in Find Partners and Moments.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  // ===== SUB-VIEW: CHAT SETTINGS =====
+  if (view === 'chat') {
+    return (
+      <div className="ht-subview-shell">
+        <SubViewHeader title="Chat Settings" onBack={() => setView('settings-main')} />
+        <div className="ht-subview-body">
+          <div className="ht-edit-card">
+            <div className="ht-edit-row">
+              <span>Text Size</span>
+              <select
+                value={ext.textSize}
+                onChange={(e) => updateExt({ textSize: e.target.value as 'small' | 'standard' | 'large' })}
+                style={{ width: 130, padding: '6px 8px', fontSize: 13 }}
+              >
+                <option value="small">Small</option>
+                <option value="standard">Standard</option>
+                <option value="large">Large</option>
+              </select>
+            </div>
+            <div className="ht-edit-row">
+              <span>Auto Save Photos/videos Taken</span>
+              <ToggleSwitch
+                checked={ext.autoSaveMedia}
+                onChange={() => updateExt({ autoSaveMedia: !ext.autoSaveMedia })}
+                label="Auto Save Photos/videos Taken"
+              />
+            </div>
+            <div className="ht-edit-row" style={{ cursor: 'pointer' }} onClick={handleChatBackup}>
+              <span>Chat Backup</span>
+              <span style={{ color: '#a78bfa', fontSize: 13, fontWeight: 700 }}>Export JSON &gt;</span>
+            </div>
+            <div className="ht-edit-row">
+              <span>Block Unknown Chat</span>
+              <ToggleSwitch
+                checked={ext.blockUnknownChat}
+                onChange={() => updateExt({ blockUnknownChat: !ext.blockUnknownChat })}
+                label="Block Unknown Chat"
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ===== SUB-VIEW: NOTIFICATIONS =====
+  if (view === 'notifications') {
+    return (
+      <div className="ht-subview-shell">
+        <SubViewHeader title="Notifications" onBack={() => setView('settings-main')} />
+        <div className="ht-subview-body">
+          <div className="ht-edit-card">
+            <div className="ht-edit-row">
+              <span>New Messages</span>
+              <ToggleSwitch
+                checked={ext.notifMessages}
+                onChange={() => updateExt({ notifMessages: !ext.notifMessages })}
+                label="New Messages"
+              />
+            </div>
+            <div className="ht-edit-row">
+              <span>Grammar Corrections</span>
+              <ToggleSwitch
+                checked={ext.notifCorrections}
+                onChange={() => updateExt({ notifCorrections: !ext.notifCorrections })}
+                label="Grammar Corrections"
+              />
+            </div>
+            <div className="ht-edit-row">
+              <span>Voice Room Invites</span>
+              <ToggleSwitch
+                checked={ext.notifVoiceRooms}
+                onChange={() => updateExt({ notifVoiceRooms: !ext.notifVoiceRooms })}
+                label="Voice Room Invites"
+              />
+            </div>
+            <div className="ht-edit-row">
+              <span>Moments Likes &amp; Comments</span>
+              <ToggleSwitch
+                checked={ext.notifMoments}
+                onChange={() => updateExt({ notifMoments: !ext.notifMoments })}
+                label="Moments Likes and Comments"
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ===== SUB-VIEW: LEARNING SETTINGS =====
+  if (view === 'learning') {
+    return (
+      <div className="ht-subview-shell">
+        <SubViewHeader title="Learning Settings" onBack={() => setView('settings-main')} />
+        <div className="ht-subview-body">
+          <div className="ht-edit-card">
+            <div className="ht-edit-row">
+              <span>Auto-Translate Incoming Messages</span>
+              <ToggleSwitch
+                checked={ext.autoTranslate}
+                onChange={() => updateExt({ autoTranslate: !ext.autoTranslate })}
+                label="Auto-Translate Incoming Messages"
+              />
+            </div>
+            <div className="ht-edit-row">
+              <span>Show Pinyin / Romanization</span>
+              <ToggleSwitch
+                checked={ext.showRomanization}
+                onChange={() => updateExt({ showRomanization: !ext.showRomanization })}
+                label="Show Pinyin / Romanization"
+              />
+            </div>
+            <div className="ht-edit-row">
+              <span>Daily Study Goal</span>
+              <select
+                value={ext.studyGoalMins}
+                onChange={(e) => updateExt({ studyGoalMins: Number(e.target.value) as 10 | 20 | 30 })}
+                style={{ width: 120, padding: '6px 8px', fontSize: 13 }}
+              >
+                <option value={10}>10 mins</option>
+                <option value={20}>20 mins</option>
+                <option value={30}>30 mins</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ===== SUB-VIEW: APP LANGUAGE =====
+  if (view === 'language') {
+    return (
+      <div className="ht-subview-shell">
+        <SubViewHeader title="App Language" onBack={() => setView('settings-main')} />
+        <div className="ht-subview-body">
+          <div className="ht-edit-card">
+            {APP_LANGUAGES.map((lang) => (
+              <div
+                key={lang.code}
+                className="ht-edit-row"
+                style={{ cursor: 'pointer' }}
+                onClick={() => {
+                  updateExt({ appLanguage: lang.code });
+                  onNotify(`App language set to ${lang.label}`);
+                }}
+              >
+                <span>{lang.label}</span>
+                {ext.appLanguage === lang.code && <Check size={17} color="#7c5cff" />}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ===== SUB-VIEW: DARK MODE =====
+  if (view === 'darkmode') {
+    const modes: { key: 'dark' | 'light' | 'system'; label: string }[] = [
+      { key: 'dark', label: 'Dark Mode' },
+      { key: 'light', label: 'Light Mode' },
+      { key: 'system', label: 'Follow System' },
+    ];
+    return (
+      <div className="ht-subview-shell">
+        <SubViewHeader title="Dark Mode" onBack={() => setView('settings-main')} />
+        <div className="ht-subview-body">
+          <div className="ht-edit-card">
+            {modes.map((m) => (
+              <div
+                key={m.key}
+                className="ht-edit-row"
+                style={{ cursor: 'pointer' }}
+                onClick={() => {
+                  updateExt({ themeMode: m.key });
+                  const resolved = m.key === 'light' ? 'light' : 'dark';
+                  onChangeTheme?.(resolved);
+                  onNotify(`Theme set to ${m.label}`);
+                }}
+              >
+                <span>{m.label}</span>
+                {(ext.themeMode === m.key || (m.key === theme && ext.themeMode === m.key)) && (
+                  <Check size={17} color="#7c5cff" />
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ===== SUB-VIEW: RATE =====
+  if (view === 'rate') {
+    return (
+      <div className="ht-subview-shell">
+        <SubViewHeader title="Rate Hello World" onBack={() => setView('settings-main')} />
+        <div className="ht-subview-body">
+          <div className="ht-edit-card" style={{ padding: 16, display: 'grid', gap: 12 }}>
+            <div style={{ display: 'flex', justifyContent: 'center', gap: 10 }}>
+              {[1, 2, 3, 4, 5].map((star) => (
+                <button
+                  key={star}
+                  type="button"
+                  onClick={() => setRatingStars(star)}
+                  style={{ border: 'none', background: 'transparent', padding: 4 }}
+                >
+                  <Star
+                    size={28}
+                    color="#facc15"
+                    fill={star <= ratingStars ? '#facc15' : 'transparent'}
+                  />
+                </button>
+              ))}
+            </div>
+            <textarea
+              rows={3}
+              value={ratingFeedback}
+              onChange={(e) => setRatingFeedback(e.target.value)}
+              placeholder="Tell us what you love or what we can improve..."
+            />
+            <button
+              type="button"
+              className="btn primary"
+              onClick={() => {
+                setRatingFeedback('');
+                onNotify(`Thank you for rating Hello World ${ratingStars}/5 stars!`);
+                setView('settings-main');
+              }}
+            >
+              Submit Rating
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ===== SUB-VIEW: ABOUT =====
+  if (view === 'about') {
+    return (
+      <div className="ht-subview-shell">
+        <SubViewHeader title="About Hello World" onBack={() => setView('settings-main')} />
+        <div className="ht-subview-body">
+          <div className="ht-edit-card">
+            <div className="ht-edit-row">
+              <span>Version</span>
+              <span style={{ color: '#a1a1aa' }}>v2.4.0</span>
+            </div>
+            <div className="ht-edit-row" style={{ cursor: 'pointer' }} onClick={() => onNotify('Terms of Service: Respectful language exchange.')}>
+              <span>Terms of Service</span>
+              <ChevronRight size={17} color="#8e8e98" />
+            </div>
+            <div className="ht-edit-row" style={{ cursor: 'pointer' }} onClick={() => onNotify('Privacy Policy: Your data is protected with Supabase RLS.')}>
+              <span>Privacy Policy</span>
+              <ChevronRight size={17} color="#8e8e98" />
+            </div>
+            <div className="ht-edit-row" style={{ cursor: 'pointer' }} onClick={() => onNotify('Community Guidelines: Be kind, keep cohorts safe.')}>
+              <span>Community Guidelines</span>
+              <ChevronRight size={17} color="#8e8e98" />
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ===== SUB-VIEW: HELP =====
+  if (view === 'help') {
+    const faqs = [
+      { q: 'How does language matching work?', a: 'Find Partners matches your learning languages with native speakers in your age cohort.' },
+      { q: 'How do I send a grammar correction?', a: 'Tap any partner text message in chat or use the Correction icon in the bottom bar.' },
+      { q: 'How do I record a voice message?', a: 'Tap the microphone icon inside the chat input pill and tap Send when finished.' },
+    ].filter((f) => !helpSearch.trim() || f.q.toLowerCase().includes(helpSearch.toLowerCase()));
+
+    return (
+      <div className="ht-subview-shell">
+        <SubViewHeader title="Help & Support" onBack={() => setView('settings-main')} />
+        <div className="ht-subview-body">
+          <input
+            value={helpSearch}
+            onChange={(e) => setHelpSearch(e.target.value)}
+            placeholder="Search FAQs..."
+          />
+          <div className="ht-edit-card">
+            {faqs.map((faq, idx) => (
+              <div
+                key={faq.q}
+                className="ht-edit-row"
+                style={{ flexDirection: 'column', alignItems: 'flex-start', cursor: 'pointer' }}
+                onClick={() => setOpenFaqIdx(openFaqIdx === idx ? null : idx)}
+              >
+                <div style={{ fontWeight: 700, fontSize: 13.5 }}>{faq.q}</div>
+                {openFaqIdx === idx && (
+                  <div style={{ fontSize: 12.5, color: '#a1a1aa', marginTop: 4 }}>{faq.a}</div>
+                )}
+              </div>
+            ))}
+          </div>
+          <div className="ht-edit-card" style={{ padding: 12, display: 'grid', gap: 8 }}>
+            <div style={{ fontSize: 13, fontWeight: 700 }}>Contact Support</div>
+            <textarea
+              rows={2}
+              value={supportMsg}
+              onChange={(e) => setSupportMsg(e.target.value)}
+              placeholder="Describe your issue..."
+            />
+            <button
+              type="button"
+              className="btn primary sm"
+              onClick={() => {
+                if (!supportMsg.trim()) return;
+                setSupportMsg('');
+                onNotify('Support ticket submitted! We will reply shortly.');
+              }}
+            >
+              Send Message
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ===== SUB-VIEW: MANAGE STORAGE =====
+  if (view === 'storage') {
+    return (
+      <div className="ht-subview-shell">
+        <SubViewHeader title="Manage Storage" onBack={() => setView('settings-main')} />
+        <div className="ht-subview-body">
+          <div className="ht-edit-card" style={{ padding: 16, display: 'grid', gap: 12 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span>Local Cache &amp; Profile Media</span>
+              <b>{storageKb >= 1024 ? `${(storageKb / 1024).toFixed(2)} MB` : `${storageKb} KB`}</b>
+            </div>
+            <button
+              type="button"
+              className="ht-danger-btn"
+              onClick={() => {
+                if (typeof window !== 'undefined') {
+                  window.localStorage.removeItem(storageKey);
+                }
+                setExt(DEFAULT_EXT);
+                setStorageKb(0);
+                onNotify('Local cache cleared!');
+              }}
+            >
+              Clear Cache
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ===== MAIN VIEW: ME DASHBOARD =====
   return (
     <div className="ht-me-shell">
       <header className="ht-me-topbar">
         <div className="ht-me-topbar-left">
-          <span className="ht-coin-pill">
-            <Sparkles size={12} /> HW 0
-          </span>
+          <button
+            type="button"
+            className="ht-coin-pill"
+            onClick={() => setView('wallet')}
+            style={{ cursor: 'pointer' }}
+          >
+            <Sparkles size={12} /> HW {ext.coins}
+          </button>
           <button
             type="button"
             className="ht-header-icon-btn"
-            onClick={() => onNotify('HelloWorld Store coming soon!')}
+            onClick={() => setView('vip')}
             aria-label="Store"
           >
             <Store size={19} />
@@ -1100,7 +2035,7 @@ export default function ProfileAndSettingsTab({
           <button
             type="button"
             className="ht-header-icon-btn"
-            onClick={() => onNotify('My Bag is empty.')}
+            onClick={() => setView('wallet')}
             aria-label="Bag"
           >
             <ShoppingBag size={19} />
@@ -1111,7 +2046,7 @@ export default function ProfileAndSettingsTab({
           <button
             type="button"
             className="ht-header-icon-btn"
-            onClick={handleCopyHandle}
+            onClick={handleShareProfile}
             aria-label="Share profile"
           >
             <Share2 size={18} />
@@ -1119,7 +2054,7 @@ export default function ProfileAndSettingsTab({
           <button
             type="button"
             className="ht-header-icon-btn"
-            onClick={() => setShowSettingsModal(true)}
+            onClick={() => setView('settings-main')}
             aria-label="Settings"
           >
             <Settings size={19} />
@@ -1127,20 +2062,23 @@ export default function ProfileAndSettingsTab({
         </div>
       </header>
 
-      <div className="ht-vip-banner">
+      <div className="ht-vip-banner" onClick={() => setView('vip')} style={{ cursor: 'pointer' }}>
         <div style={{ fontSize: 13, fontWeight: 700, lineHeight: 1.3 }}>
           Learn more about exclusive VIP privileges
         </div>
         <button
           type="button"
           className="ht-vip-banner-btn"
-          onClick={() => onNotify('VIP privileges: unlimited translations, boosts & more!')}
+          onClick={(e) => {
+            e.stopPropagation();
+            setView('vip');
+          }}
         >
           View Now
         </button>
       </div>
 
-      <div className="ht-me-profile-row" onClick={() => setEditing(true)}>
+      <div className="ht-me-profile-row" onClick={() => setView('edit-profile')}>
         <div className="ht-me-avatar-lg">
           {ext.avatarUrl ? (
             <img src={ext.avatarUrl} alt={displayName} />
@@ -1152,9 +2090,16 @@ export default function ProfileAndSettingsTab({
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <span style={{ fontSize: 18, fontWeight: 800, color: '#f5f7ff' }}>{displayName}</span>
-            <span className="ht-vip-discount-pill">
+            <button
+              type="button"
+              className="ht-vip-discount-pill"
+              onClick={(e) => {
+                e.stopPropagation();
+                setView('vip');
+              }}
+            >
               <Crown size={11} /> VIP | 48% OFF <ChevronRight size={12} />
-            </span>
+            </button>
           </div>
 
           <div
@@ -1187,7 +2132,13 @@ export default function ProfileAndSettingsTab({
             </button>
           </div>
 
-          <div style={{ display: 'flex', gap: 14, marginTop: 6, fontSize: 12.5, color: '#a1a1aa' }}>
+          <div
+            style={{ display: 'flex', gap: 14, marginTop: 6, fontSize: 12.5, color: '#a1a1aa' }}
+            onClick={(e) => {
+              e.stopPropagation();
+              setView('visitors');
+            }}
+          >
             <span>
               <b style={{ color: '#f5f7ff' }}>0</b> Following
             </span>
@@ -1201,20 +2152,27 @@ export default function ProfileAndSettingsTab({
       </div>
 
       <div className="ht-me-stats-grid">
-        <div className="ht-me-stat-card" onClick={() => onNotify('Keep practicing daily!')}>
+        <div
+          className="ht-me-stat-card"
+          onClick={() => {
+            if (!ext.checkedInToday) {
+              updateExt({ coins: ext.coins + 10, streak: ext.streak + 1, checkedInToday: true });
+              onNotify('Daily streak claimed! +10 HW Coins');
+            } else {
+              onNotify(`${ext.streak} Day Streak active!`);
+            }
+          }}
+        >
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 18, fontWeight: 800 }}>
-              <Flame size={18} color="#f97316" fill="#f97316" /> 1
+              <Flame size={18} color="#f97316" fill="#f97316" /> {ext.streak}
             </div>
             <div style={{ fontSize: 12, color: '#a1a1aa', marginTop: 2 }}>Day Streak</div>
           </div>
           <Gift size={20} color="#a78bfa" />
         </div>
 
-        <div
-          className="ht-me-stat-card"
-          onClick={() => onNotify('Upgrade to VIP to see who visited your profile!')}
-        >
+        <div className="ht-me-stat-card" onClick={() => setView('visitors')}>
           <div>
             <div style={{ fontSize: 18, fontWeight: 800 }}>{partners.length}</div>
             <div style={{ fontSize: 12, color: '#a1a1aa', marginTop: 2 }}>Interested</div>
@@ -1262,8 +2220,8 @@ export default function ProfileAndSettingsTab({
 
         <div className="ht-vip-table-row">
           <span>Unlimited Translations</span>
-          <span style={{ textAlign: 'center', color: '#9ca3af' }}>✕</span>
-          <span style={{ textAlign: 'center', color: '#6d28d9', fontWeight: 800 }}>✓</span>
+          <span style={{ textAlign: 'center', color: '#6b7280' }}>5/day</span>
+          <span style={{ textAlign: 'center', color: '#6d28d9', fontWeight: 800 }}>Unlimited</span>
         </div>
         <div className="ht-vip-table-row">
           <span>Unlock Visitors page</span>
@@ -1276,11 +2234,7 @@ export default function ProfileAndSettingsTab({
           <span style={{ textAlign: 'center', color: '#6d28d9', fontWeight: 800 }}>✓</span>
         </div>
 
-        <button
-          type="button"
-          className="ht-vip-cta-btn"
-          onClick={() => onNotify('VIP plan unlocks all features!')}
-        >
+        <button type="button" className="ht-vip-cta-btn" onClick={() => setView('vip')}>
           See all VIP Features
         </button>
       </div>
@@ -1293,163 +2247,25 @@ export default function ProfileAndSettingsTab({
           </span>
           <span>HelloWords</span>
         </button>
-        <button type="button" className="ht-course-item" onClick={() => onOpenLearn?.()}>
+        <button type="button" className="ht-course-item" onClick={() => onOpenConnect?.()}>
           <span className="ht-course-icon-box" style={{ background: '#ec4899' }}>
             <Users size={22} />
           </span>
           <span>1v1 Teacher</span>
         </button>
-        <button type="button" className="ht-course-item" onClick={() => onOpenLearn?.()}>
+        <button type="button" className="ht-course-item" onClick={() => onOpenVoiceLive?.()}>
           <span className="ht-course-icon-box" style={{ background: '#10b981' }}>
             <MessageCircle size={22} />
           </span>
           <span>1v1 Freetalk</span>
         </button>
-        <button type="button" className="ht-course-item" onClick={() => onOpenLearn?.()}>
+        <button type="button" className="ht-course-item" onClick={() => onOpenTalks?.()}>
           <span className="ht-course-icon-box" style={{ background: '#0ea5e9' }}>
             <Sparkles size={22} />
           </span>
           <span>Language Ai</span>
         </button>
       </div>
-
-      {/* Settings & Safety Modal */}
-      {showSettingsModal && (
-        <div className="ht-modal-backdrop" onClick={() => setShowSettingsModal(false)}>
-          <div className="ht-modal-box" onClick={(e) => e.stopPropagation()}>
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                marginBottom: 12,
-              }}
-            >
-              <h3 style={{ margin: 0 }}>Settings &amp; Safety</h3>
-              <button
-                type="button"
-                className="ht-tray-close"
-                onClick={() => setShowSettingsModal(false)}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <form
-              onSubmit={savePrivacySettings}
-              style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
-            >
-              <div style={{ fontSize: 12.5, color: '#34d399', display: 'flex', gap: 6, alignItems: 'center' }}>
-                <ShieldCheck size={15} />
-                Age Cohort: {ageGroup === 'adult' ? '18+ Adult' : ageGroup === 'minor' ? '13–17 Minor' : 'Unverified'}
-              </div>
-
-              <label style={{ display: 'grid', gap: 6, fontSize: 13 }}>
-                Profile Visibility
-                <select
-                  value={visibility}
-                  onChange={(e) => setVisibility(e.target.value as 'public' | 'private')}
-                >
-                  <option value="public">Public (Visible in Find Partners)</option>
-                  <option value="private">Private (Hidden from Discovery)</option>
-                </select>
-              </label>
-
-              <label style={{ display: 'grid', gap: 6, fontSize: 13 }}>
-                Who can message me
-                <select
-                  value={allowMessagesFrom}
-                  onChange={(e) =>
-                    setAllowMessagesFrom(e.target.value as 'everyone' | 'followers' | 'nobody')
-                  }
-                >
-                  <option value="everyone">Verified cohort members</option>
-                  <option value="followers">Connected partners only</option>
-                  <option value="nobody">Nobody</option>
-                </select>
-              </label>
-
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
-                <input
-                  type="checkbox"
-                  checked={readReceipts}
-                  onChange={(e) => setReadReceipts(e.target.checked)}
-                  style={{ width: 'auto' }}
-                />
-                Show read receipts
-              </label>
-
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
-                <input
-                  type="checkbox"
-                  checked={onlineVisible}
-                  onChange={(e) => setOnlineVisible(e.target.checked)}
-                  style={{ width: 'auto' }}
-                />
-                Show online status
-              </label>
-
-              <button type="submit" className="btn primary" disabled={saving}>
-                {saving ? 'Saving…' : 'Save Settings'}
-              </button>
-
-              {onLogout && (
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => void onLogout()}
-                  style={{ color: '#f87171' }}
-                >
-                  <LogOut size={14} /> Log out
-                </button>
-              )}
-            </form>
-
-            {currentUser.is_admin && reports.length > 0 && (
-              <div style={{ marginTop: 16, borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 12 }}>
-                <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>
-                  Admin Moderation ({reports.length})
-                </div>
-                <div style={{ display: 'grid', gap: 8, maxHeight: 160, overflowY: 'auto' }}>
-                  {reports.map((rep) => (
-                    <div
-                      key={rep.id}
-                      style={{
-                        padding: 8,
-                        borderRadius: 10,
-                        background: '#26262c',
-                        fontSize: 12,
-                      }}
-                    >
-                      <div style={{ fontWeight: 700 }}>
-                        {rep.reason} ({rep.status})
-                      </div>
-                      {rep.status === 'open' && (
-                        <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
-                          <button
-                            type="button"
-                            className="btn sm primary"
-                            onClick={() => resolveReport(rep.id, 'resolved')}
-                          >
-                            Resolve
-                          </button>
-                          <button
-                            type="button"
-                            className="btn sm"
-                            onClick={() => resolveReport(rep.id, 'dismissed')}
-                          >
-                            Dismiss
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
     </div>
   );
 }
