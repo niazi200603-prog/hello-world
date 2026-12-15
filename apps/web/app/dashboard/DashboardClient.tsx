@@ -181,7 +181,7 @@ export default function DashboardClient() {
       supabase
         .from('profiles')
         .select(
-          'id, username, display_name, bio, country_code, birth_date, membership, user_languages(language_code, proficiency, is_native), user_interests(interest_id, interests(name))'
+          'id, username, display_name, bio, country_code, birth_date, membership, created_at, user_languages(language_code, proficiency, is_native), user_interests(interest_id, interests(name))'
         )
         .neq('id', user.id)
         .eq('visibility', 'public')
@@ -220,7 +220,34 @@ export default function DashboardClient() {
       if (s.theme === 'light' || s.theme === 'dark') setTheme(s.theme);
     }
     if (partnersRes.data) {
-      setPartners(partnersRes.data as unknown as PartnerProfile[]);
+      const rawPartners = partnersRes.data as unknown as PartnerProfile[];
+      const partnerIds = rawPartners.map((p) => p.id);
+      if (partnerIds.length > 0) {
+        const { data: partnerLangRows } = await supabase
+          .from('user_languages')
+          .select('id, user_id, language_code, proficiency, is_native, learning_goal')
+          .in('user_id', partnerIds);
+
+        if (partnerLangRows && partnerLangRows.length > 0) {
+          const langByUser = new Map<string, UserLanguageRow[]>();
+          for (const row of partnerLangRows as UserLanguageRow[]) {
+            if (!row.user_id) continue;
+            const list = langByUser.get(row.user_id) || [];
+            list.push(row);
+            langByUser.set(row.user_id, list);
+          }
+          setPartners(
+            rawPartners.map((p) => ({
+              ...p,
+              user_languages: langByUser.get(p.id) || p.user_languages || [],
+            }))
+          );
+        } else {
+          setPartners(rawPartners);
+        }
+      } else {
+        setPartners(rawPartners);
+      }
     }
     if (requestsRes.data) {
       setRequests(requestsRes.data as unknown as PartnerRequestRow[]);
@@ -393,9 +420,14 @@ export default function DashboardClient() {
 
   const filteredRooms = liveRooms.filter((r) => r.type === voiceLiveSubTab);
   const isThreadOpen = activeTab === 'talks' && activeConvId !== null;
+  const isConnectOpen = activeTab === 'connect';
 
   return (
-    <div className={`app-shell${isThreadOpen ? ' ht-chat-open' : ''}`}>
+    <div
+      className={`app-shell${isThreadOpen ? ' ht-chat-open' : ''}${
+        isConnectOpen ? ' ht-connect-open' : ''
+      }`}
+    >
       <header className="ht-topbar">
         <div className="ht-topbar-row">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -677,11 +709,16 @@ export default function DashboardClient() {
           {activeTab === 'connect' && (
             <DiscoverTab
               currentUser={profile}
+              userLanguages={userLanguages}
               partners={partners}
               requests={requests}
               onRefresh={loadWorkspaceData}
               onOpenChatWithUser={handleOpenChatWithUser}
               onNotify={notify}
+              onOpenVip={() => {
+                setActiveTab('me');
+                setMeSubTab('profile');
+              }}
             />
           )}
 

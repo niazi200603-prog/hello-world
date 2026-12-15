@@ -34,6 +34,7 @@ export interface PartnerProfile {
   country_code: string | null;
   birth_date: string | null;
   membership: 'free' | 'vip';
+  created_at?: string | null;
   user_languages: UserLanguageRow[];
   user_interests: { interest_id: string; interests?: { name: string } | null }[];
 }
