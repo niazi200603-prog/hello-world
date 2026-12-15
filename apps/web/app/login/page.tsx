@@ -1,10 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ChevronLeft, Facebook, Mail, X } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
+import { asPostAuthClient, getPostAuthDestination } from '../../lib/authRedirect';
 import BrandLogo from '../components/BrandLogo';
 
 export default function LoginPage() {
@@ -24,6 +25,19 @@ export default function LoginPage() {
   const [otpError, setOtpError] = useState<string | null>(null);
   const [otpBusy, setOtpBusy] = useState(false);
 
+  // Show errors bounced back from /auth/callback (failed OAuth code exchange).
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const message = params.get('message');
+    if (message) {
+      setErrorMsg(message);
+      params.delete('error');
+      params.delete('message');
+      const query = params.toString();
+      window.history.replaceState(null, '', query ? `${window.location.pathname}?${query}` : window.location.pathname);
+    }
+  }, []);
+
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
     if (!supabase) return;
@@ -34,13 +48,17 @@ export default function LoginPage() {
       if (!cleanEmail.includes('@')) {
         throw new Error('Please enter your email address to log in.');
       }
-      const { error } = await supabase.auth.signInWithPassword({
+      const { data, error } = await supabase.auth.signInWithPassword({
         email: cleanEmail,
         password,
       });
       if (error) throw error;
-      router.replace('/dashboard');
+      if (!data.user) throw new Error('Unable to log in. Please try again.');
+      // Returning users (completed profile) go to /dashboard; new/incomplete
+      // profiles go to /onboarding.
+      const destination = await getPostAuthDestination(asPostAuthClient(supabase), data.user.id);
       router.refresh();
+      router.push(destination);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to log in.');
     } finally {
@@ -54,7 +72,7 @@ export default function LoginPage() {
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
-        redirectTo: `${window.location.origin}/dashboard`,
+        redirectTo: `${window.location.origin}/auth/callback`,
       },
     });
     if (error) setErrorMsg(error.message);
@@ -65,7 +83,7 @@ export default function LoginPage() {
     setErrorMsg(null);
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'facebook',
-      options: { redirectTo: window.location.origin + '/onboarding' },
+      options: { redirectTo: `${window.location.origin}/auth/callback` },
     });
     if (error) setErrorMsg(error.message);
   }

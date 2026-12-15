@@ -10,6 +10,7 @@ import {
   type Proficiency,
 } from '@helloworld/shared';
 import { supabase } from '../../lib/supabase';
+import { asPostAuthClient, getPostAuthDestination } from '../../lib/authRedirect';
 import { getCountryInfo, getLanguageInfo } from '../../lib/helpers';
 import BrandLogo from '../components/BrandLogo';
 
@@ -85,12 +86,25 @@ export default function SignupPage() {
     setErrorMsg(null);
     setAuthBusy(true);
     try {
-      const { error } = await supabase.auth.signUp({
+      const { data, error } = await supabase.auth.signUp({
         email: email.trim(),
         password,
       });
       if (error && !error.message.toLowerCase().includes('already registered')) {
         throw error;
+      }
+      // If a session was returned (email confirmation disabled, or an
+      // already-registered user signed in via the existing-account path),
+      // route by profile: completed users go straight to /dashboard instead
+      // of re-walking the onboarding wizard. Otherwise (confirmation email
+      // pending / brand-new user) continue into the wizard.
+      if (data.session && data.user) {
+        const destination = await getPostAuthDestination(asPostAuthClient(supabase), data.user.id);
+        if (destination === '/dashboard') {
+          router.refresh();
+          router.push('/dashboard');
+          return;
+        }
       }
       setStep(1);
     } catch (err) {
@@ -105,7 +119,7 @@ export default function SignupPage() {
     setErrorMsg(null);
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
-      options: { redirectTo: `${window.location.origin}/dashboard` },
+      options: { redirectTo: `${window.location.origin}/auth/callback` },
     });
     if (error) setErrorMsg(error.message);
   }
@@ -115,7 +129,7 @@ export default function SignupPage() {
     setErrorMsg(null);
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'facebook',
-      options: { redirectTo: window.location.origin + '/onboarding' },
+      options: { redirectTo: `${window.location.origin}/auth/callback` },
     });
     if (error) setErrorMsg(error.message);
   }

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ChevronDown } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { asPostAuthClient, getPostAuthDestination } from '../lib/authRedirect';
 import BrandLogo from './components/BrandLogo';
 
 const UI_LANGS = [
@@ -35,8 +36,9 @@ export default function HomePage() {
         const {
           data: { session },
         } = await supabase.auth.getSession();
-        if (active && session) {
-          router.replace('/dashboard');
+        if (active && session?.user) {
+          const destination = await getPostAuthDestination(asPostAuthClient(supabase), session.user.id);
+          if (active) router.replace(destination);
           return;
         }
       }

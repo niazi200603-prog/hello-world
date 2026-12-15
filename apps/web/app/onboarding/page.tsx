@@ -2,7 +2,7 @@
 
 import { useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import { createClient } from '@supabase/supabase-js';
+import { supabase } from '@/lib/supabase';
 import { uploadMediaToExternalStorage } from '@/lib/mediaUpload';
 
 const COUNTRIES = ['United States', 'Canada', 'United Kingdom', 'Australia', 'India', 'Germany', 'France', 'Spain', 'Japan', 'Brazil', 'Mexico', 'Other'];
@@ -23,11 +23,10 @@ export default function OnboardingPage() {
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
 
-  const supabaseBrowser = () =>
-    createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-    );
+  // Shared cookie-backed client (see lib/supabase.ts) so the session set by
+  // /auth/callback is visible here — a separate supabase-js client would use
+  // localStorage and never see the server-established session.
+  const supabaseBrowser = () => supabase;
 
   const handlePhoto = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0] ?? null;
@@ -51,6 +50,7 @@ export default function OnboardingPage() {
   const saveProfile = useCallback(
     async (payload: Record<string, unknown>) => {
       const sb = supabaseBrowser();
+      if (!sb) throw new Error('Supabase is not configured.');
       const { data: { user } } = await sb.auth.getUser();
       if (!user) throw new Error('Not signed in');
       let attempt: Record<string, unknown> = { id: user.id, ...payload };
@@ -86,6 +86,7 @@ export default function OnboardingPage() {
         payload.avatar_url = photoUrl;
       }
       await saveProfile(payload);
+      router.refresh();
       router.push('/dashboard');
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : 'Failed to complete onboarding.';

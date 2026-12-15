@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { Globe2 } from 'lucide-react';
 import { SUPPORTED_COUNTRIES } from '@helloworld/shared';
 import { supabase } from '../../lib/supabase';
+import { asPostAuthClient, getPostAuthDestination } from '../../lib/authRedirect';
 
 export default function AuthForm({ mode }: { mode: 'login' | 'signup' | 'reset' }) {
   const router = useRouter();
@@ -67,20 +68,23 @@ export default function AuthForm({ mode }: { mode: 'login' | 'signup' | 'reset' 
           },
         });
         if (error) throw error;
-        if (data.session) {
+        if (data.session && data.user) {
+          const destination = await getPostAuthDestination(asPostAuthClient(supabase), data.user.id);
           setMessage('Welcome to HELLO WORLD! Opening your workspace…');
-          router.push('/dashboard');
           router.refresh();
+          router.push(destination);
         } else {
           setMessage(
             'Account created! Please check your email inbox to confirm your address, then log in.'
           );
         }
       } else {
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
+        const { data, error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw error;
-        router.push('/dashboard');
+        if (!data.user) throw new Error('Unable to log in. Please try again.');
+        const destination = await getPostAuthDestination(asPostAuthClient(supabase), data.user.id);
         router.refresh();
+        router.push(destination);
       }
     } catch (err) {
       setIsError(true);
