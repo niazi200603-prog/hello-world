@@ -845,11 +845,10 @@ button {
 }
 
 .ht-emoji-strip {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px;
-  padding: 6px 10px;
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 6px;
+  padding: 10px;
   border-radius: 14px;
   background: #1c1c22;
   border: 1px solid rgba(255, 255, 255, 0.08);
@@ -858,14 +857,226 @@ button {
 .ht-emoji-btn {
   border: none;
   background: transparent;
-  font-size: 19px;
+  font-size: 22px;
   line-height: 1;
-  padding: 4px 6px;
-  border-radius: 8px;
+  padding: 7px 4px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .ht-emoji-btn:hover {
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.ht-tray-panel {
+  padding: 10px;
+  border-radius: 14px;
+  background: #1c1c22;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ht-tray-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 700;
+  color: #a1a1aa;
+}
+
+.ht-tray-close {
+  border: none;
+  background: transparent;
+  color: #a1a1aa;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  border-radius: 6px;
+}
+
+.ht-tray-close:hover {
+  color: #ffffff;
   background: rgba(255, 255, 255, 0.08);
+}
+
+.ht-plus-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.ht-plus-item {
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: #26262c;
+  color: #f5f7ff;
+  border-radius: 12px;
+  padding: 10px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.ht-plus-item:hover {
+  background: #303038;
+}
+
+.ht-gift-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.ht-gift-item {
+  border: 1px solid rgba(250, 204, 21, 0.2);
+  background: rgba(45, 31, 99, 0.35);
+  color: #f5f7ff;
+  border-radius: 12px;
+  padding: 9px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  transition: transform 0.14s ease, border-color 0.14s ease;
+}
+
+.ht-gift-item:hover {
+  transform: translateY(-1px);
+  border-color: rgba(250, 204, 21, 0.55);
+}
+
+.ht-bubble.ht-img-bubble {
+  padding: 4px;
+  background: transparent;
+  border-radius: 16px;
+}
+
+.ht-chat-image {
+  display: block;
+  max-width: 220px;
+  max-height: 260px;
+  width: 100%;
+  object-fit: cover;
+  border-radius: 14px;
+  cursor: pointer;
+}
+
+.ht-loc-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 205px;
+  max-width: 250px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: #1d1d24;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #f5f7ff;
+}
+
+.ht-loc-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  margin-top: 2px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(124, 92, 255, 0.22);
+  border: 1px solid rgba(124, 92, 255, 0.45);
+  color: #c4b5fd;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.ht-gift-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 195px;
+  padding: 10px 14px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, rgba(45, 31, 99, 0.95), rgba(88, 28, 135, 0.85));
+  border: 1.5px solid rgba(250, 204, 21, 0.6);
+  box-shadow: 0 4px 18px rgba(124, 92, 255, 0.25);
+  color: #ffffff;
+  animation: htGiftPop 0.32s ease-out;
+}
+
+@keyframes htGiftPop {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.7;
+  }
+  65% {
+    transform: scale(1.03);
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.ht-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background: rgba(0, 0, 0, 0.88);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.ht-lightbox img {
+  max-width: 100%;
+  max-height: 88dvh;
+  border-radius: 14px;
+  object-fit: contain;
+}
+
+.ht-lightbox-close {
+  position: absolute;
+  top: calc(16px + env(safe-area-inset-top, 0px));
+  right: 16px;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ht-composer-correction {
+  padding: 10px;
+  border-radius: 14px;
+  background: #1c1c22;
+  border: 1px solid rgba(16, 185, 129, 0.38);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ht-composer-correction input {
+  background: #26262c;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: #f5f7ff;
+  border-radius: 10px;
+  padding: 8px 11px;
+  font-size: 14px;
 }
 
 /* ===== Mobile Bottom Navigation Bar (iPhone + Android Safe Area) ===== */

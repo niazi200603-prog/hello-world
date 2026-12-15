@@ -2,10 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Camera,
   Check,
   ChevronLeft,
+  ExternalLink,
   Gift,
   Image as ImageIcon,
+  MapPin,
   MessageSquarePlus,
   Mic,
   MoreHorizontal,
@@ -19,6 +22,7 @@ import {
   Trash2,
   Video,
   Volume2,
+  X,
 } from 'lucide-react';
 import { supabase } from '../../../lib/supabase';
 import { getCountryInfo } from '../../../lib/helpers';
@@ -26,7 +30,40 @@ import type { ConversationPreview, MessageRow, ProfileRow } from '../../../lib/t
 
 const MAX_VOICE_SECONDS = 60;
 const VOICE_BUCKET = 'voice-messages';
-const QUICK_EMOJIS = ['👋', '😊', '🙏', '👍', '❤️', '😂', '🎉', '✨'];
+const CHAT_MEDIA_BUCKET = 'chat-media';
+const QUICK_EMOJIS = [
+  '👋',
+  '😂',
+  '❤️',
+  '🔥',
+  '👍',
+  '🙏',
+  '🎉',
+  '😍',
+  '🤔',
+  '👏',
+  '✨',
+  '🌍',
+  '📚',
+  '🗣️',
+  '💯',
+  '😅',
+  '🥰',
+  '🤝',
+];
+const VIRTUAL_GIFTS = [
+  { emoji: '🌹', name: 'Rose', coins: 10 },
+  { emoji: '☕', name: 'Coffee', coins: 15 },
+  { emoji: '🎓', name: 'Dictionary', coins: 25 },
+  { emoji: '🚀', name: 'Rocket', coins: 50 },
+  { emoji: '👑', name: 'VIP Crown', coins: 100 },
+  { emoji: '💎', name: 'Diamond', coins: 200 },
+];
+const QUICK_PHRASES = [
+  'How do you say this naturally?',
+  'Could you correct my sentence?',
+  'Let’s practice speaking!',
+];
 const COUNTRY_TIMEZONES: Record<string, string> = {
   PK: 'Asia/Karachi',
   US: 'America/New_York',
@@ -155,6 +192,103 @@ function extensionForMime(mimeType: string): string {
   if (mimeType.includes('mp4')) return 'mp4';
   if (mimeType.includes('ogg')) return 'ogg';
   return 'webm';
+}
+
+function formatMessagePreview(body?: string | null, messageType?: string | null): string {
+  if (body?.startsWith('[IMG]')) return '📷 Photo';
+  if (body?.startsWith('[GIFT]')) return '🎁 Sent a gift';
+  if (body?.startsWith('[LOC]')) return '📍 Shared a location';
+  if (messageType === 'audio' && !body) return '🎤 Voice message';
+  return body || '';
+}
+
+type ParsedMessageBody =
+  | { kind: 'image'; src: string }
+  | { kind: 'gift'; emoji: string; name: string; coins: string }
+  | { kind: 'location'; lat: string; lng: string; label: string }
+  | { kind: 'text'; text: string };
+
+function parseStructuredMessage(body?: string | null): ParsedMessageBody {
+  if (!body) return { kind: 'text', text: '' };
+  if (body.startsWith('[IMG]')) {
+    return { kind: 'image', src: body.slice(5).trim() };
+  }
+  if (body.startsWith('[GIFT]')) {
+    const parts = body.slice(6).split('|');
+    return {
+      kind: 'gift',
+      emoji: parts[0] || '🎁',
+      name: parts[1] || 'Gift',
+      coins: parts[2] || '10',
+    };
+  }
+  if (body.startsWith('[LOC]')) {
+    const raw = body.slice(5);
+    const [coordsPart = '', labelPart = 'My Current Location'] = raw.split('|');
+    const [lat = '', lng = ''] = coordsPart.split(',');
+    return {
+      kind: 'location',
+      lat: lat.trim(),
+      lng: lng.trim(),
+      label: labelPart.trim() || 'My Current Location',
+    };
+  }
+  return { kind: 'text', text: body };
+}
+
+function isPlainTextMessage(msg: MessageRow): boolean {
+  if (msg.message_type === 'audio' || !msg.body) return false;
+  return (
+    !msg.body.startsWith('[IMG]') &&
+    !msg.body.startsWith('[GIFT]') &&
+    !msg.body.startsWith('[LOC]')
+  );
+}
+
+function compressImageToJpeg(
+  file: File,
+  maxWidth = 800,
+  quality = 0.75
+): Promise<{ blob: Blob; dataUrl: string }> {
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const scale = img.width > maxWidth ? maxWidth / img.width : 1;
+        const targetW = Math.max(1, Math.round(img.width * scale));
+        const targetH = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Could not initialize image canvas.'));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, targetW, targetH);
+        const dataUrl = canvas.toDataURL('image/jpeg', quality);
+        canvas.toBlob(
+          (blob) => {
+            if (blob) {
+              resolve({ blob, dataUrl });
+            } else {
+              reject(new Error('Failed to compress image.'));
+            }
+          },
+          'image/jpeg',
+          quality
+        );
+      } finally {
+        URL.revokeObjectURL(objectUrl);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error('Selected file could not be loaded as an image.'));
+    };
+    img.src = objectUrl;
+  });
 }
 
 function blobToDataUrl(blob: Blob): Promise<string> {
@@ -422,8 +556,13 @@ export default function MessagesTab({
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [activeAudioId, setActiveAudioId] = useState<string | null>(null);
   const [showHeaderMenu, setShowHeaderMenu] = useState(false);
-  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  const [activeTray, setActiveTray] = useState<'plus' | 'emoji' | 'gift' | null>(null);
+  const [lightboxImageSrc, setLightboxImageSrc] = useState<string | null>(null);
+  const [locating, setLocating] = useState(false);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
@@ -457,7 +596,8 @@ export default function MessagesTab({
       setRecordingSeconds(0);
       setActiveAudioId(null);
       setShowHeaderMenu(false);
-      setShowEmojiPicker(false);
+      setActiveTray(null);
+      setLightboxImageSrc(null);
     };
   }, [activeConvId, cleanupRecorderResources]);
 
@@ -486,7 +626,7 @@ export default function MessagesTab({
       }[]) {
         if (!map[row.conversation_id]) {
           map[row.conversation_id] = {
-            body: row.body || (row.message_type === 'audio' ? 'Voice message' : ''),
+            body: formatMessagePreview(row.body, row.message_type),
             created_at: row.created_at,
             sender_id: row.sender_id,
           };
@@ -560,40 +700,149 @@ export default function MessagesTab({
     };
   }, [activeConvId, loadMessages]);
 
+  const sendBodyMessage = useCallback(
+    async (bodyText: string, options?: { clearDraft?: boolean; errorMsg?: string }) => {
+      if (!supabase || !activeConvId || !bodyText.trim()) return;
+      setSending(true);
+      try {
+        const cleanBody = bodyText.trim();
+        const { error } = await supabase.from('messages').insert({
+          conversation_id: activeConvId,
+          sender_id: currentUser.id,
+          body: cleanBody,
+        });
+        if (error) throw error;
+
+        await supabase
+          .from('conversations')
+          .update({ updated_at: new Date().toISOString() })
+          .eq('id', activeConvId);
+
+        setLastMsgMap((prev) => ({
+          ...prev,
+          [activeConvId]: {
+            body: formatMessagePreview(cleanBody),
+            created_at: new Date().toISOString(),
+            sender_id: currentUser.id,
+          },
+        }));
+        if (options?.clearDraft) setDraft('');
+        await loadMessages();
+      } catch (err) {
+        onNotify(
+          err instanceof Error ? err.message : options?.errorMsg || 'Failed to send message',
+          true
+        );
+      } finally {
+        setSending(false);
+      }
+    },
+    [activeConvId, currentUser.id, loadMessages, onNotify]
+  );
+
   async function handleSendMessage(e: React.FormEvent) {
     e.preventDefault();
-    if (!supabase || !activeConvId || !draft.trim() || sending) return;
+    if (!draft.trim() || sending) return;
+    await sendBodyMessage(draft, { clearDraft: true, errorMsg: 'Failed to send message' });
+  }
 
+  function handleInsertEmoji(emoji: string) {
+    const input = inputRef.current;
+    if (!input) {
+      setDraft((prev) => `${prev}${emoji}`);
+      return;
+    }
+    const start = input.selectionStart ?? draft.length;
+    const end = input.selectionEnd ?? draft.length;
+    const nextValue = `${draft.slice(0, start)}${emoji}${draft.slice(end)}`;
+    const nextCursor = start + emoji.length;
+    setDraft(nextValue);
+    requestAnimationFrame(() => {
+      input.focus();
+      input.setSelectionRange(nextCursor, nextCursor);
+    });
+  }
+
+  async function handleShareLocation() {
+    if (!activeConvId || sending || locating) return;
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      onNotify('Geolocation is not supported in this browser.', true);
+      return;
+    }
+
+    setLocating(true);
+    setActiveTray(null);
+    navigator.geolocation.getCurrentPosition(
+      async (position) => {
+        setLocating(false);
+        const lat = position.coords.latitude.toFixed(6);
+        const lng = position.coords.longitude.toFixed(6);
+        await sendBodyMessage(`[LOC]${lat},${lng}|My Current Location`, {
+          errorMsg: 'Failed to share location',
+        });
+      },
+      (geoErr) => {
+        setLocating(false);
+        onNotify(
+          geoErr.code === geoErr.PERMISSION_DENIED
+            ? 'Location permission denied. Enable location access to share.'
+            : 'Unable to fetch your current location.',
+          true
+        );
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  }
+
+  async function handleImageSelected(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !supabase || !activeConvId || sending) return;
+
+    setActiveTray(null);
     setSending(true);
     try {
-      const cleanBody = draft.trim();
-      const { error } = await supabase.from('messages').insert({
-        conversation_id: activeConvId,
-        sender_id: currentUser.id,
-        body: cleanBody,
-      });
-      if (error) throw error;
+      const { blob, dataUrl } = await compressImageToJpeg(file, 800, 0.75);
+      const storagePath = `${activeConvId}/${currentUser.id}-${Date.now()}.jpg`;
 
-      await supabase
-        .from('conversations')
-        .update({ updated_at: new Date().toISOString() })
-        .eq('id', activeConvId);
+      let imageRef = dataUrl;
+      const { error: uploadError } = await supabase.storage
+        .from(CHAT_MEDIA_BUCKET)
+        .upload(storagePath, blob, {
+          contentType: 'image/jpeg',
+          upsert: false,
+        });
 
-      setLastMsgMap((prev) => ({
-        ...prev,
-        [activeConvId]: {
-          body: cleanBody,
-          created_at: new Date().toISOString(),
-          sender_id: currentUser.id,
-        },
-      }));
-      setDraft('');
-      await loadMessages();
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Failed to send message', true);
-    } finally {
+      if (!uploadError) {
+        const { data: signedData } = await supabase.storage
+          .from(CHAT_MEDIA_BUCKET)
+          .createSignedUrl(storagePath, 60 * 60 * 24 * 365);
+        if (signedData?.signedUrl) {
+          imageRef = signedData.signedUrl;
+        } else {
+          const { data: pubData } = supabase.storage
+            .from(CHAT_MEDIA_BUCKET)
+            .getPublicUrl(storagePath);
+          if (pubData?.publicUrl) {
+            imageRef = pubData.publicUrl;
+          }
+        }
+      }
+
       setSending(false);
+      await sendBodyMessage(`[IMG]${imageRef}`, { errorMsg: 'Failed to send photo' });
+    } catch (err) {
+      setSending(false);
+      onNotify(err instanceof Error ? err.message : 'Failed to process image', true);
     }
+  }
+
+  async function handleSendGift(gift: (typeof VIRTUAL_GIFTS)[number]) {
+    if (sending) return;
+    setActiveTray(null);
+    await sendBodyMessage(`[GIFT]${gift.emoji}|${gift.name}|${gift.coins}`, {
+      errorMsg: 'Failed to send gift',
+    });
   }
 
   async function sendVoiceMessage(audioBlob: Blob, durationSec: number) {
@@ -737,13 +986,30 @@ export default function MessagesTab({
 
   async function handleSaveCorrection(messageId: string) {
     if (!supabase || !correctionText.trim()) return;
+    const targetMsg = messages.find((m) => m.id === messageId);
+    const originalText = targetMsg?.body || correctionText.trim();
+    const cleanedCorrection = correctionText.trim();
+    const cleanedExplanation = correctionNote.trim() || null;
+
     try {
-      const { error } = await supabase.from('message_corrections').insert({
+      let { error } = await supabase.from('message_corrections').insert({
         message_id: messageId,
-        corrector_id: currentUser.id,
-        corrected_text: correctionText.trim(),
-        explanation: correctionNote.trim() || null,
+        author_id: currentUser.id,
+        original_text: originalText,
+        corrected_text: cleanedCorrection,
+        explanation: cleanedExplanation,
       });
+
+      if (error && error.message.includes('author_id')) {
+        const fallback = await supabase.from('message_corrections').insert({
+          message_id: messageId,
+          corrector_id: currentUser.id,
+          corrected_text: cleanedCorrection,
+          explanation: cleanedExplanation,
+        });
+        error = fallback.error;
+      }
+
       if (error) throw error;
       setCorrectingId(null);
       setCorrectionText('');
@@ -845,7 +1111,7 @@ export default function MessagesTab({
                       }}
                     >
                       {preview
-                        ? `${preview.sender_id === currentUser.id ? 'You: ' : ''}${preview.body}`
+                        ? `${preview.sender_id === currentUser.id ? 'You: ' : ''}${formatMessagePreview(preview.body)}`
                         : 'Tap to start chatting'}
                     </span>
 
@@ -877,15 +1143,21 @@ export default function MessagesTab({
     if (!latestSentMessageId && msg.sender_id === currentUser.id) {
       latestSentMessageId = msg.id;
     }
-    if (
-      !latestPartnerTextMessage &&
-      msg.sender_id !== currentUser.id &&
-      msg.message_type !== 'audio' &&
-      Boolean(msg.body)
-    ) {
+    if (!latestPartnerTextMessage && msg.sender_id !== currentUser.id && isPlainTextMessage(msg)) {
       latestPartnerTextMessage = msg;
     }
     if (latestSentMessageId && latestPartnerTextMessage) break;
+  }
+
+  const correctingTarget = correctingId
+    ? messages.find((m) => m.id === correctingId) || null
+    : null;
+
+  function openCorrectionEditor(targetMsg: MessageRow) {
+    setActiveTray(null);
+    setCorrectingId(targetMsg.id);
+    setCorrectionText(targetMsg.body || '');
+    setCorrectionNote('');
   }
 
   function handleOpenCorrectionForLatest() {
@@ -893,9 +1165,61 @@ export default function MessagesTab({
       onNotify('Wait for a text message from your partner to suggest a correction.');
       return;
     }
-    setCorrectingId(latestPartnerTextMessage.id);
-    setCorrectionText(latestPartnerTextMessage.body || '');
-    setCorrectionNote('');
+    openCorrectionEditor(latestPartnerTextMessage);
+  }
+
+  function renderParsedBubbleContent(parsed: ParsedMessageBody) {
+    if (parsed.kind === 'image') {
+      return (
+        <img
+          src={parsed.src}
+          alt="Shared chat photo"
+          className="ht-chat-image"
+          onClick={() => setLightboxImageSrc(parsed.src)}
+        />
+      );
+    }
+
+    if (parsed.kind === 'gift') {
+      return (
+        <div className="ht-gift-card">
+          <span style={{ fontSize: 28, lineHeight: 1 }}>{parsed.emoji}</span>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 14, fontWeight: 700 }}>
+              Sent a {parsed.name} {parsed.emoji}
+            </div>
+            <div style={{ fontSize: 11, color: '#fde047', fontWeight: 600 }}>
+              {parsed.coins} Coins
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    if (parsed.kind === 'location') {
+      const mapsUrl = `https://www.google.com/maps?q=${encodeURIComponent(`${parsed.lat},${parsed.lng}`)}`;
+      return (
+        <div className="ht-loc-card">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 14 }}>
+            <MapPin size={16} color="#a78bfa" />
+            <span>{parsed.label}</span>
+          </div>
+          <div style={{ fontSize: 12, color: '#a1a1aa', fontVariantNumeric: 'tabular-nums' }}>
+            {parsed.lat}, {parsed.lng}
+          </div>
+          <a
+            href={mapsUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="ht-loc-link"
+          >
+            <ExternalLink size={12} /> Open in Maps
+          </a>
+        </div>
+      );
+    }
+
+    return <span>{parsed.text}</span>;
   }
 
   return (
@@ -1000,11 +1324,23 @@ export default function MessagesTab({
           const isAudioMessage =
             (m.message_type === 'audio' || m.media_path?.startsWith('data:audio')) &&
             Boolean(m.media_path);
+          const parsedBody = isAudioMessage ? null : parseStructuredMessage(m.body);
+          const isSpecialCard =
+            parsedBody?.kind === 'image' ||
+            parsedBody?.kind === 'gift' ||
+            parsedBody?.kind === 'location';
+          const isPartnerPlainText = !isMine && !isAudioMessage && parsedBody?.kind === 'text';
           const showDivider = shouldShowTimeDivider(
             index > 0 ? messages[index - 1].created_at : undefined,
             m.created_at
           );
           const isLatestSent = isMine && m.id === latestSentMessageId;
+
+          const bubbleClass = isAudioMessage
+            ? 'ht-bubble ht-voice-bubble'
+            : isSpecialCard
+              ? 'ht-bubble ht-img-bubble'
+              : `ht-bubble ${isMine ? 'mine' : 'theirs'}`;
 
           return (
             <div key={m.id} style={{ display: 'flex', flexDirection: 'column' }}>
@@ -1014,7 +1350,7 @@ export default function MessagesTab({
 
               <div className={`ht-msg-row ${isMine ? 'mine' : 'theirs'}`}>
                 {isMine ? (
-                  <div className={`ht-bubble ${isAudioMessage ? 'ht-voice-bubble' : 'mine'}`}>
+                  <div className={bubbleClass}>
                     {isAudioMessage && m.media_path ? (
                       <VoiceMessagePlayer
                         messageId={m.id}
@@ -1024,9 +1360,9 @@ export default function MessagesTab({
                         onActivate={setActiveAudioId}
                         onError={(msg) => onNotify(msg, true)}
                       />
-                    ) : (
-                      <span>{m.body || ''}</span>
-                    )}
+                    ) : parsedBody ? (
+                      renderParsedBubbleContent(parsedBody)
+                    ) : null}
                   </div>
                 ) : (
                   <div className="ht-partner-msg-wrap">
@@ -1036,7 +1372,12 @@ export default function MessagesTab({
                     </div>
 
                     <div className="ht-partner-bubble-row">
-                      <div className={`ht-bubble ${isAudioMessage ? 'ht-voice-bubble' : 'theirs'}`}>
+                      <div
+                        className={bubbleClass}
+                        onClick={isPartnerPlainText ? () => openCorrectionEditor(m) : undefined}
+                        title={isPartnerPlainText ? 'Tap to suggest a correction' : undefined}
+                        style={isPartnerPlainText ? { cursor: 'pointer' } : undefined}
+                      >
                         {isAudioMessage && m.media_path ? (
                           <VoiceMessagePlayer
                             messageId={m.id}
@@ -1046,12 +1387,12 @@ export default function MessagesTab({
                             onActivate={setActiveAudioId}
                             onError={(msg) => onNotify(msg, true)}
                           />
-                        ) : (
-                          <span>{m.body || ''}</span>
-                        )}
+                        ) : parsedBody ? (
+                          renderParsedBubbleContent(parsedBody)
+                        ) : null}
                       </div>
 
-                      {!isAudioMessage && (
+                      {isPartnerPlainText && (
                         <button
                           type="button"
                           className="ht-side-action-btn"
@@ -1085,38 +1426,6 @@ export default function MessagesTab({
                     )}
                   </div>
                 ))}
-
-                {correctingId === m.id && (
-                  <div className="ht-correction-editor">
-                    <input
-                      value={correctionText}
-                      onChange={(e) => setCorrectionText(e.target.value)}
-                      placeholder="Write corrected sentence..."
-                    />
-                    <input
-                      value={correctionNote}
-                      onChange={(e) => setCorrectionNote(e.target.value)}
-                      placeholder="Quick grammar tip (optional)..."
-                      style={{ marginTop: 6 }}
-                    />
-                    <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
-                      <button
-                        type="button"
-                        className="btn sm primary"
-                        onClick={() => handleSaveCorrection(m.id)}
-                      >
-                        <Check size={13} /> Send Correction
-                      </button>
-                      <button
-                        type="button"
-                        className="btn sm"
-                        onClick={() => setCorrectingId(null)}
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  </div>
-                )}
               </div>
             </div>
           );
@@ -1124,22 +1433,159 @@ export default function MessagesTab({
         <div ref={bottomRef} />
       </div>
 
+      <input
+        ref={imageInputRef}
+        type="file"
+        accept="image/*"
+        style={{ display: 'none' }}
+        onChange={handleImageSelected}
+      />
+      <input
+        ref={cameraInputRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        style={{ display: 'none' }}
+        onChange={handleImageSelected}
+      />
+
       <form className="ht-composer-wrap" onSubmit={handleSendMessage}>
-        {showEmojiPicker && (
+        {correctingTarget && (
+          <div className="ht-composer-correction">
+            <div className="ht-tray-header">
+              <span style={{ color: '#34d399' }}>
+                <Sparkles size={12} style={{ verticalAlign: 'middle', marginRight: 4 }} />
+                Native Correction for {partnerName}
+              </span>
+              <button
+                type="button"
+                className="ht-tray-close"
+                onClick={() => setCorrectingId(null)}
+                aria-label="Close correction editor"
+              >
+                <X size={15} />
+              </button>
+            </div>
+            <div style={{ fontSize: 12, color: '#a1a1aa' }}>
+              Original: {correctingTarget.body}
+            </div>
+            <input
+              value={correctionText}
+              onChange={(e) => setCorrectionText(e.target.value)}
+              placeholder="Write corrected sentence..."
+            />
+            <input
+              value={correctionNote}
+              onChange={(e) => setCorrectionNote(e.target.value)}
+              placeholder="Quick grammar tip (optional)..."
+            />
+            <div style={{ display: 'flex', gap: 6, marginTop: 2 }}>
+              <button
+                type="button"
+                className="btn sm primary"
+                onClick={() => handleSaveCorrection(correctingTarget.id)}
+              >
+                <Check size={13} /> Send Correction
+              </button>
+              <button type="button" className="btn sm" onClick={() => setCorrectingId(null)}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+
+        {activeTray === 'plus' && (
+          <div className="ht-tray-panel">
+            <div className="ht-tray-header">
+              <span>Share in Chat</span>
+              <button
+                type="button"
+                className="ht-tray-close"
+                onClick={() => setActiveTray(null)}
+                aria-label="Close actions"
+              >
+                <X size={15} />
+              </button>
+            </div>
+            <div className="ht-plus-grid">
+              <button
+                type="button"
+                className="ht-plus-item"
+                onClick={handleShareLocation}
+                disabled={locating || sending}
+              >
+                <MapPin size={19} color="#a78bfa" />
+                <span>{locating ? 'Locating...' : 'Share Current Location'}</span>
+              </button>
+              <button
+                type="button"
+                className="ht-plus-item"
+                onClick={() => cameraInputRef.current?.click()}
+                disabled={sending}
+              >
+                <Camera size={19} color="#38bdf8" />
+                <span>Camera</span>
+              </button>
+              <button
+                type="button"
+                className="ht-plus-item"
+                onClick={() => {
+                  const phrase = QUICK_PHRASES[Math.floor(Math.random() * QUICK_PHRASES.length)];
+                  setDraft(phrase);
+                  setActiveTray(null);
+                  requestAnimationFrame(() => inputRef.current?.focus());
+                }}
+              >
+                <Sparkles size={19} color="#34d399" />
+                <span>Quick Phrase</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {activeTray === 'emoji' && (
           <div className="ht-emoji-strip">
             {QUICK_EMOJIS.map((emoji) => (
               <button
                 key={emoji}
                 type="button"
                 className="ht-emoji-btn"
-                onClick={() => {
-                  setDraft((prev) => `${prev}${emoji}`);
-                  setShowEmojiPicker(false);
-                }}
+                onClick={() => handleInsertEmoji(emoji)}
               >
                 {emoji}
               </button>
             ))}
+          </div>
+        )}
+
+        {activeTray === 'gift' && (
+          <div className="ht-tray-panel">
+            <div className="ht-tray-header">
+              <span>Send a Virtual Gift</span>
+              <button
+                type="button"
+                className="ht-tray-close"
+                onClick={() => setActiveTray(null)}
+                aria-label="Close gift tray"
+              >
+                <X size={15} />
+              </button>
+            </div>
+            <div className="ht-gift-grid">
+              {VIRTUAL_GIFTS.map((gift) => (
+                <button
+                  key={gift.name}
+                  type="button"
+                  className="ht-gift-item"
+                  onClick={() => void handleSendGift(gift)}
+                  disabled={sending}
+                >
+                  <span style={{ fontSize: 22, lineHeight: 1 }}>{gift.emoji}</span>
+                  <span style={{ fontSize: 12, fontWeight: 700 }}>{gift.name}</span>
+                  <span style={{ fontSize: 10, color: '#fde047' }}>{gift.coins} coins</span>
+                </button>
+              ))}
+            </div>
           </div>
         )}
 
@@ -1195,6 +1641,7 @@ export default function MessagesTab({
           ) : (
             <div className="ht-composer-pill">
               <input
+                ref={inputRef}
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 placeholder="Type a message..."
@@ -1229,36 +1676,43 @@ export default function MessagesTab({
           <button
             type="button"
             className="ht-toolbar-icon-btn"
-            onClick={() => onNotify('More attachments coming soon!')}
-            aria-label="More options"
-            title="More"
+            onClick={() => setActiveTray((prev) => (prev === 'plus' ? null : 'plus'))}
+            aria-label="Location and more"
+            title="Location & More"
+            style={activeTray === 'plus' ? { color: '#a78bfa' } : undefined}
           >
             <Plus size={20} strokeWidth={1.75} />
           </button>
           <button
             type="button"
             className="ht-toolbar-icon-btn"
-            onClick={() => onNotify('Image sharing coming soon!')}
+            onClick={() => {
+              setActiveTray(null);
+              imageInputRef.current?.click();
+            }}
+            disabled={sending}
             aria-label="Send image"
-            title="Image"
+            title="Send Photo"
           >
             <ImageIcon size={19} strokeWidth={1.75} />
           </button>
           <button
             type="button"
             className="ht-toolbar-icon-btn"
-            onClick={() => setShowEmojiPicker((prev) => !prev)}
+            onClick={() => setActiveTray((prev) => (prev === 'emoji' ? null : 'emoji'))}
             aria-label="Insert emoji"
             title="Emoji"
+            style={activeTray === 'emoji' ? { color: '#a78bfa' } : undefined}
           >
             <Smile size={19} strokeWidth={1.75} />
           </button>
           <button
             type="button"
             className="ht-toolbar-icon-btn"
-            onClick={() => onNotify('Language gifts coming soon!')}
+            onClick={() => setActiveTray((prev) => (prev === 'gift' ? null : 'gift'))}
             aria-label="Send gift"
-            title="Gift"
+            title="Send Gift"
+            style={activeTray === 'gift' ? { color: '#fde047' } : undefined}
           >
             <Gift size={19} strokeWidth={1.75} />
           </button>
@@ -1280,12 +1734,37 @@ export default function MessagesTab({
             className="ht-toolbar-icon-btn"
             onClick={handleOpenCorrectionForLatest}
             aria-label="Suggest correction"
-            title="Correction"
+            title="Native Correction"
+            style={correctingTarget ? { color: '#34d399' } : undefined}
           >
             <MessageSquarePlus size={19} strokeWidth={1.75} />
           </button>
         </div>
       </form>
+
+      {lightboxImageSrc && (
+        <div
+          className="ht-lightbox"
+          onClick={() => setLightboxImageSrc(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Full size photo"
+        >
+          <button
+            type="button"
+            className="ht-lightbox-close"
+            onClick={() => setLightboxImageSrc(null)}
+            aria-label="Close photo preview"
+          >
+            <X size={20} />
+          </button>
+          <img
+            src={lightboxImageSrc}
+            alt="Full size chat photo"
+            onClick={(e) => e.stopPropagation()}
+          />
+        </div>
+      )}
     </div>
   );
 }
