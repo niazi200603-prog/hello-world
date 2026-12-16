@@ -204,6 +204,10 @@ export default function VoiceLiveTab({ currentUserId, currentUserName, initialMo
 
   useEffect(() => {
     void load();
+    const interval = setInterval(() => {
+      void load();
+    }, 2500);
+    return () => clearInterval(interval);
   }, [load]);
 
   useEffect(() => {
@@ -240,36 +244,27 @@ export default function VoiceLiveTab({ currentUserId, currentUserName, initialMo
     try {
       if (!supabase) throw new Error('unavailable');
       if (mode === 'voice') {
-        // Extended insert (0004: `status` mirrors `is_live`, host starts on
-        // stage). Falls back to the pre-0004 core columns; the client fan-out
-        // runs ONLY when the core insert succeeded, so post-0004 users never
-        // get double follower notifications from the DB trigger + client.
-        const extended = await supabase
+        const { data, error } = await supabase
           .from('voice_rooms')
           .insert({
             host_id: currentUserId,
             title,
-            language_code: createLang,
             topic: createTopic,
+            language_code: createLang,
+            status: 'active',
             is_live: true,
-            status: 'live',
-            stage_user_ids: [currentUserId],
+            listener_count: 1,
           })
           .select('id')
           .single();
-        let newId: string;
-        if (!extended.error && extended.data) {
-          newId = (extended.data as { id: string }).id;
-        } else {
-          const core = await supabase
-            .from('voice_rooms')
-            .insert({ host_id: currentUserId, title, language_code: createLang, topic: createTopic, is_live: true })
-            .select('id')
-            .single();
-          if (core.error || !core.data) throw core.error ?? new Error('create failed');
-          newId = (core.data as { id: string }).id;
-          void notifyFollowersOfLive(currentUserId, currentUserName || 'Someone you follow', 'voice_room', newId, title);
+
+        if (error) {
+          alert("Room error: " + error.message);
+          setCreating(false);
+          return;
         }
+        const newId = (data as { id: string }).id;
+        void notifyFollowersOfLive(currentUserId, currentUserName || 'Someone you follow', 'voice_room', newId, title);
         setShowCreate(false);
         onNotify('Voice room is live!');
         router.push(`/rooms/${newId}`);
@@ -305,13 +300,13 @@ export default function VoiceLiveTab({ currentUserId, currentUserName, initialMo
         onNotify('You are live!');
         router.push(`/live/${newId}`);
       }
-    } catch {
-      // Tables still migrating (or offline): open a local stage instead of failing.
-      const tempId = `${mode === 'voice' ? 'voice' : 'live'}-${Date.now()}`;
-      setShowCreate(false);
+    } catch (err: unknown) {
       if (mode === 'voice') {
-        router.push(`/rooms/${tempId}?title=${encodeURIComponent(title)}&lang=${createLang}&topic=${encodeURIComponent(createTopic)}&host=${encodeURIComponent(currentUserName || 'You')}`);
+        alert("Room error: " + (err instanceof Error ? err.message : String(err)));
       } else {
+        // Tables still migrating (or offline): open a local stage instead of failing.
+        const tempId = `live-${Date.now()}`;
+        setShowCreate(false);
         router.push(`/live/${tempId}?title=${encodeURIComponent(title)}&lang=${createLang}&host=${encodeURIComponent(currentUserName || 'You')}`);
       }
     } finally {

@@ -80,20 +80,32 @@ export default function CallManager() {
     const client = supabase;
     let cancelled = false;
     let channel: ReturnType<typeof client.channel> | null = null;
+    let pollInterval: NodeJS.Timeout | null = null;
+
     void (async () => {
       const { data: { user } } = await client.auth.getUser();
       if (cancelled) return;
       userIdRef.current = user?.id || null;
       setUserId(user?.id || null);
       if (!user) return;
-      // Catch a call that started before we subscribed.
-      const { data } = await client.from('call_sessions')
-        .select('id,conversation_id,caller_id,callee_id,call_type,status,created_at')
-        .eq('callee_id', user.id).eq('status', 'ringing')
-        .order('created_at', { ascending: false }).limit(1).maybeSingle();
-      if (!cancelled && data) onSession(data as unknown as CallSessionRow);
-      // Subscribe only after auth resolves so the channel key carries the real
-      // user id (previously created synchronously as 'anon' before getUser).
+
+      const checkRinging = async () => {
+        if (cancelled || !userIdRef.current) return;
+        const { data } = await client.from('call_sessions')
+          .select('id,conversation_id,caller_id,callee_id,call_type,status,created_at')
+          .eq('callee_id', userIdRef.current).eq('status', 'ringing')
+          .order('created_at', { ascending: false }).limit(1).maybeSingle();
+        if (!cancelled && data) onSession(data as unknown as CallSessionRow);
+      };
+
+      // Initial catch
+      await checkRinging();
+
+      // Poll every 2 seconds in addition to realtime
+      pollInterval = setInterval(() => {
+        void checkRinging();
+      }, 2000);
+
       if (!cancelled && user) {
         channel = client.channel(`call-sessions:${user.id}`)
           .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'call_sessions' }, ({ new: row }) => onSession(row as unknown as CallSessionRow))
@@ -101,11 +113,18 @@ export default function CallManager() {
           .subscribe();
       }
     })();
+
     const { data: sub } = client.auth.onAuthStateChange((_e, sess) => {
       userIdRef.current = sess?.user?.id || null;
       setUserId(sess?.user?.id || null);
     });
-    return () => { cancelled = true; if (channel) void client.removeChannel(channel); sub.subscription.unsubscribe(); };
+
+    return () => {
+      cancelled = true;
+      if (pollInterval) clearInterval(pollInterval);
+      if (channel) void client.removeChannel(channel);
+      sub.subscription.unsubscribe();
+    };
   }, [onSession]);
 
   /** Start an outgoing call from anywhere via `hw-start-call` events. */

@@ -1961,16 +1961,20 @@ export default function MessagesTab({
           onStatusChange={setCallStatus}
           onCallTypeChange={setCallType}
           onOutgoingCall={(t) => {
-            // Durable log row (0005, best-effort): CallManager owns ringing
-            // UI; this instance only signals + logs the [CALL] bubble.
             if (!supabase || !activeConversation.partner?.id) return;
+            const partnerId = activeConversation.partner.id;
+            const conversationId = activeConversation.id || null;
             void supabase.from('call_sessions').insert({
-              conversation_id: activeConversation.id,
+              conversation_id: conversationId,
               caller_id: currentUser.id,
-              callee_id: activeConversation.partner.id,
+              callee_id: partnerId,
               call_type: t,
               status: 'ringing',
-            }).select('id').maybeSingle().then(({ data }) => {
+            }).select('id').maybeSingle().then(({ data, error }) => {
+              if (error) {
+                alert("Call error: " + error.message);
+                return;
+              }
               const id = (data as { id?: string } | null)?.id || null;
               callSessionIdRef.current = id;
               setCallSessionId(id);

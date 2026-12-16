@@ -224,33 +224,28 @@ const STREAM_SELECT_CORE =
 export async function fetchVoiceRooms(): Promise<VoiceRoomRow[]> {
   if (!supabase) return [];
   try {
-    const extended = await supabase
+    const { data, error } = await supabase
       .from('voice_rooms')
       .select(ROOM_SELECT)
-      .eq('is_live', true)
       .order('created_at', { ascending: false })
-      .limit(50);
-    if (!extended.error && extended.data) {
-      return extended.data as unknown as VoiceRoomRow[];
+      .limit(30);
+    if (error) {
+      // Try stage select
+      const stageRes = await supabase
+        .from('voice_rooms')
+        .select(ROOM_SELECT_STAGE)
+        .order('created_at', { ascending: false })
+        .limit(30);
+      if (stageRes.data) {
+        return (stageRes.data as unknown as VoiceRoomRow[]).filter((r) => r.status !== 'ended');
+      }
+      throw error;
     }
-    const stage = await supabase
-      .from('voice_rooms')
-      .select(ROOM_SELECT_STAGE)
-      .eq('is_live', true)
-      .order('created_at', { ascending: false })
-      .limit(50);
-    if (!stage.error && stage.data) {
-      return stage.data as unknown as VoiceRoomRow[];
+    if (data) {
+      return (data as unknown as VoiceRoomRow[]).filter((r) => r.status !== 'ended');
     }
-    const core = await supabase
-      .from('voice_rooms')
-      .select(ROOM_SELECT_CORE)
-      .eq('is_live', true)
-      .order('created_at', { ascending: false })
-      .limit(50);
-    if (core.data) return core.data as unknown as VoiceRoomRow[];
   } catch {
-    // Real-only: never serve fake demo rooms from the list.
+    // Fallback core
   }
   return [];
 }
