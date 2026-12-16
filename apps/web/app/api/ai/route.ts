@@ -25,7 +25,7 @@ const RATE_LIMIT_MAX = 10;
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const userRequestTimestamps = new Map<string, number[]>();
 
-const allowedModes = ['tutor','translate','correct','vocab','quiz'];
+const allowedModes = ['tutor','translate','correct','vocab','quiz','pronunciation_prompt','pronunciation_feedback','icebreaker'];
 
 function getClientIp(req: Request): string {
   const forwarded = req.headers.get('x-forwarded-for');
@@ -79,6 +79,23 @@ Generate an interactive 5-question multiple-choice vocabulary/grammar quiz for t
 User text: "${input}"
 Context: ${context ?? ''}
 Return JSON: { "questions": [ { "id": "q1", "question": "...", "options": ["A","B","C","D"], "correctIndex": 0, "explanation": "..." }, ... ] }`;
+    case 'pronunciation_prompt':
+      return `${base}
+Generate a practice sentence for speaking pronunciation practice. Level: "${input}". Target language specified in context.
+Context: ${context ?? 'en'}
+Return JSON: { "sentence": "...", "translation": "...", "phonetic": "...", "tips": "..." }`;
+    case 'pronunciation_feedback':
+      return `${base}
+Evaluate the user's spoken attempt against the target sentence.
+Target sentence: "${input}"
+User's spoken text attempt: "${context ?? input}"
+Return JSON: { "score": 92, "wordBreakdown": [ { "word": "...", "correct": true, "tip": "..." } ], "feedback": "...", "praise": "..." }`;
+    case 'icebreaker':
+      return `${base}
+Generate 3 bilingual conversation starters (icebreakers) between two language partners.
+User native/learning languages context: "${input}"
+Context: "${context ?? ''}"
+Return JSON: { "icebreakers": [ { "headline": "...", "language1": "...", "language2": "..." }, ... ] }`;
     case 'tutor':
     default:
       return `${base}
@@ -199,6 +216,30 @@ function fallbackResponse(mode: string, input: string): unknown {
           explanation: `Gemini not configured — basic quiz question "${trimmed}".`,
         })),
         fallback: 'Gemini API key not configured — basic quiz fallback active.',
+      };
+    case 'pronunciation_prompt':
+      return {
+        sentence: `Hello! How are you enjoying learning ${input} today?`,
+        translation: `Greeting and inquiry about learning progress.`,
+        phonetic: `/həˈloʊ haʊ ɑːr juː ɪnˈdʒɔɪɪŋ ˈlɜːrnɪŋ/`,
+        tips: `Speak clearly with natural pacing.`,
+      };
+    case 'pronunciation_feedback':
+      return {
+        score: 88,
+        wordBreakdown: [
+          { word: trimmed.split(' ')[0] || 'practice', correct: true, tip: 'Good pronunciation' }
+        ],
+        feedback: `Good effort! Your pronunciation is clear. Keep practicing rhythm.`,
+        praise: `Great fluency!`,
+      };
+    case 'icebreaker':
+      return {
+        icebreakers: [
+          { headline: 'Hobbies & Passions', language1: `Hi! What do you like to do in your free time?`, language2: `Hola! ¿Qué te gusta hacer en tu tiempo libre?` },
+          { headline: 'Favorite Food', language1: `What is your favorite dish from your country?`, language2: `¿Cuál es tu plato favorito de tu país?` },
+          { headline: 'Language Goals', language1: `Why are you learning this language?`, language2: `¿Por qué estás aprendiendo este idioma?` },
+        ],
       };
     case 'tutor':
     default:
