@@ -15,8 +15,10 @@ import { createClient } from '../../../lib/supabase-server';
 //   quiz    – Interactive 5-question multiple-choice quiz
 // ---------------------------------------------------------------------------
 
-const GEMINI_MODEL = 'gemini-2.5-flash';
+const GEMINI_MODEL = 'gemini-3.5-flash-lite';
+const FALLBACK_MODEL = 'gemma-4-31b-it';
 const GEMINI_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
+const FALLBACK_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${FALLBACK_MODEL}:generateContent`;
 
 // Per-user rate limiting: 10 requests per 60-second sliding window per user id.
 const RATE_LIMIT_MAX = 10;
@@ -90,26 +92,35 @@ Return JSON: { "response": "...", "suggestions": [ { "roleplay": "Travel", "prom
 async function callGemini(prompt: string): Promise<string | null> {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) return null;
-  try {
-    const res = await fetch(GEMINI_ENDPOINT + '?key=' + encodeURIComponent(apiKey), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        generationConfig: { temperature: 0.7, topK: 40, topP: 0.95, maxOutputTokens: 1024 },
-      }),
-    });
-    if (!res.ok) return null;
-    const json = await res.json();
-    const text =
-      json?.candidates?.[0]?.content?.parts?.[0]?.text ??
-      json?.candidates?.[0]?.content?.parts?.[0]?.text ??
-      null;
-    if (!text) return null;
-    return text.replace(/```json\s*/g, '').replace(/```\s*$/g, '').trim();
-  } catch {
-    return null;
+  const key: string = apiKey;
+
+  async function tryEndpoint(endpoint: string): Promise<string | null> {
+    try {
+      const res = await fetch(endpoint + '?key=' + encodeURIComponent(key), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          generationConfig: { temperature: 0.7, topK: 40, topP: 0.95, maxOutputTokens: 1024 },
+        }),
+      });
+      if (!res.ok) return null;
+      const json = await res.json();
+      const text =
+        json?.candidates?.[0]?.content?.parts?.[0]?.text ??
+        null;
+      if (!text) return null;
+      return text.replace(/```json\s*/g, '').replace(/```\s*$/g, '').trim();
+    } catch {
+      return null;
+    }
   }
+
+  let text = await tryEndpoint(GEMINI_ENDPOINT);
+  if (!text) {
+    text = await tryEndpoint(FALLBACK_ENDPOINT);
+  }
+  return text;
 }
 
 function parseJsonFallback(text: string | null, fallback: unknown): unknown {
@@ -226,6 +237,32 @@ export async function POST(req: Request): Promise<Response> {
         { ok: false, error: 'rate_limited', retryAfter: rate.retryAfter },
         { status: 429 }
       );
+    }
+
+    // Check VIP / Admin status & daily free quota limit
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('is_vip, is_admin')
+      .eq('id', userId)
+      .single();
+
+    const isVipOrAdmin = Boolean(profile?.is_vip || profile?.is_admin);
+
+    if (!isVipOrAdmin) {
+      const todayStart = new Date();
+      todayStart.setHours(0, 0, 0, 0);
+      const { count } = await supabase
+        .from('ai_usage_logs')
+        .select('*', { count: 'exact', head: true })
+        .eq('user_id', userId)
+        .gte('timestamp', todayStart.toISOString());
+
+      if ((count ?? 0) >= 15) {
+        return NextResponse.json(
+          { ok: false, error: 'quota_exceeded', message: 'Daily free AI quota reached. Upgrade to VIP for unlimited AI access!' },
+          { status: 403 }
+        );
+      }
     }
 
     let body: unknown;

@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation';
-import { createClient } from '../../lib/supabase-server';
-import { asPostAuthClient, getPostAuthDestination } from '../../lib/authRedirect';
+import { createClient } from '../../../lib/supabase-server';
+import { asPostAuthClient, getPostAuthDestination } from '../../../lib/authRedirect';
 import GroupDetailClient from './GroupDetailClient';
 
 export const dynamic = 'force-dynamic';

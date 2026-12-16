@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { Shield, X } from 'lucide-react';
-import { supabase } from '../../lib/supabase';
+import { supabase } from '../../../lib/supabase';
 
 interface ReportModalProps {
   currentUser: { id: string };
