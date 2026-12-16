@@ -25,3 +25,4 @@ export default async function GroupDetailPage({ params }: { params: Promise<{ id
 
   return <GroupDetailClient currentUser={profile} groupId={id} />;
 }
+
