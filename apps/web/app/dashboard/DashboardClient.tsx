@@ -601,9 +601,16 @@ export default function DashboardClient() {
             >
               <Crown size={12} /> {profile.is_admin ? 'ADMIN' : 'PRO'}
             </button>
-          </div>
+            <button
+              className="btn icon-only"
+              onClick={() => router.push('/learn')}
+              title="AI Tutor / Learn"
+            >
+              <BookOpen size={15} />
+            </button>
+    </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <HelloWorldLogo size={28} />
             <h1 className="ht-title">{headerTitleMap[activeTab]}</h1>
           </div>
